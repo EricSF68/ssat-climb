@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const KEY = 'climb.v1';
-const APP_VERSION = '1.7';
+const APP_VERSION = '1.8';
 const TEST_DAY = new Date(2026, 11, 12);
 const DAY = 86400000;
 // Word levels (dots): 0 = don't know it, 1 = not sure, 2 = I know it, 3 = mastered (a 2-dot word confirmed correct again)
@@ -177,7 +177,7 @@ const views = {};
 function go(view, extra) { S.ui.view = view; if (extra) Object.assign(S.ui, extra); save(); render(); window.scrollTo(0, 0); }
 function render() {
   const v = S.ui.view;
-  const tab = { home: 'home', today: 'home', triage: 'home', syn: 'syn', ana: 'ana', bridges: 'ana', words: 'words', progress: 'progress', reading: 'reading', rpass: 'reading', rdrill: 'reading' }[v] || 'home';
+  const tab = { home: 'home', today: 'home', triage: 'home', syn: 'syn', ana: 'ana', bridges: 'ana', words: 'words', progress: 'progress', reading: 'reading', rpass: 'reading', rdrill: 'reading', math: 'math', mset: 'math', mtype: 'math' }[v] || 'home';
   document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('on', b.dataset.go === tab));
   $('#main').innerHTML = (views[v] || views.home)();
   const psg = $('#psg'), hl = psg && psg.querySelector('.hl');
@@ -208,6 +208,7 @@ views.home = () => {
   <button class="cta" data-act="start" data-type="today">${td ? 'Resume today’s climb' : 'Start today’s climb'}<small>${td ? `${td.i + 1} of ${td.items.length}` : '~15 min · words + analogies'}</small></button>
   ${statsCard()}
   ${readingCard()}
+  ${mathCard()}
   ${tri ? `<button class="card row" data-act="start" data-type="triage"><b>Sort your words</b><span>${tri} left · 20 at a time · don’t know / not sure / I know it</span></button>` : ''}
   ${help ? `<button class="card row warn" data-go="words" data-filter="help"><b>${help} word${help>1?'s':''} couldn’t be looked up</b><span>Check spelling, or ask Dad to send them to Claude</span></button>` : ''}
   <div class="grid2">
@@ -215,6 +216,8 @@ views.home = () => {
     <button class="card tile" data-go="ana"><b>Analogies</b><span>bridge first</span></button>
     <button class="card tile" data-go="bridges"><b>Bridge guide</b><span>${window.BRIDGES.length} relationships</span></button>
     <button class="card tile" data-go="words"><b>My words</b><span>${Object.keys(S.custom).length + Object.keys(S.mine).length} added</span></button>
+    <button class="card tile" data-go="math"><b>Math types</b><span>${mMastered()}/${MT.length} mastered</span></button>
+    <button class="card tile" data-go="progress"><b>Progress</b><span>words & practice</span></button>
   </div>
   <div class="card note"><b>Pace on test day (1.5×):</b> synonyms ~30 s each, analogies ~60 s each. Finishing early means you rushed. <b>Use all the time.</b></div>`;
 };
@@ -512,10 +515,117 @@ views.reading = () => {
     <h3 class="sub2">Passages</h3><div class="list">${plist}</div>`;
 };
 
+// ---------- math ----------
+// Its own section: nine question types taken from the quantitative questions missed on Practice Tests 1 and 2.
+// Every question is generated fresh by math.js. Each type has 0–3 dots; once a type is Mastered it stops coming up.
+const MT = (window.MATH && window.MATH.types) || [];
+const MTI = {}; MT.forEach(t => MTI[t.id] = t);
+S.math = S.math || { t: {}, hist: [], day: null };
+const mts = id => S.math.t[id] || (S.math.t[id] = { lv: 0, right: 0, wrong: 0, streak: 0, ss: null }); // every type starts at 0: it was missed on a test
+const mLv = id => mts(id).lv;
+const isMath = type => type === 'mset' || type === 'mtype';
+const mMastered = () => MT.filter(t => mLv(t.id) >= 3).length;
+function mToday() { const k = todayKey(); if (!S.math.day || S.math.day.date !== k) S.math.day = { date: k, n: 0, sets: 0 }; return S.math.day; }
+const MATH_N = 6, MATH_PACE = 105000; // about 1:45 per question at 1.5× time
+function newMathSession(type, tid) {
+  let ids, review = false;
+  if (type === 'mtype') ids = Array(5).fill(tid);
+  else {
+    let pool = MT.filter(t => mLv(t.id) < 3); if (!pool.length) { pool = MT; review = true; }
+    // weakest types first (weighted random), each type once before any repeats
+    const order = pool.map(t => ({ id: t.id, k: Math.pow(Math.random(), 1 / ([5, 3, 1.5, 0.5][mLv(t.id)])) })).sort((a, b) => b.k - a.k).map(x => x.id);
+    ids = []; for (let i = 0; ids.length < MATH_N; i++) ids.push(order[i % order.length]);
+  }
+  const items = ids.map(mkMq).filter(Boolean);
+  S.sessions[type] = { type, tid, review, items, i: 0, right: 0, total: 0, gained: 0, done: !items.length, start: now(), end: null, newly: [] };
+  save(); return S.sessions[type];
+}
+function mkMq(id) { const p = window.MATH.make(id); return p && { kind: 'mq', type: id, p, picked: null, rate: null, explain: false, t0: null, ms: null }; }
+// Same buttons as words. A type is Mastered after 3 right-and-sure answers in a row that span at least two sessions.
+function rateMq(s, it, v) {
+  const p = mts(it.type);
+  if (it.prev) Object.assign(p, it.prev); else it.prev = Object.assign({}, p);
+  s.newly = (s.newly || []).filter(x => x !== it.type);
+  const ok = it.picked === it.p.a, before = p.lv;
+  if (ok) p.right++; else p.wrong++;
+  if (!ok) { p.lv = v === 'know' ? 1 : 0; p.streak = 0; }
+  else if (v === 'know') { if (!p.streak) p.ss = s.start; p.streak++; p.lv = p.streak >= 3 && p.ss !== s.start ? 3 : Math.max(2, Math.min(p.lv, 2)); }
+  else { p.lv = v === 'unsure' ? 1 : 0; p.streak = 0; }
+  if (p.lv === 3 && before < 3) s.newly.push(it.type);
+  p.rate = v; p.last = now(); it.rate = v;
+  // a miss brings one more of that type a few questions later
+  if (s.type === 'mset' && !ok && !it.requeued && s.items.length < 10) { const n = mkMq(it.type); if (n) { s.items.splice(Math.min(s.items.length, s.i + 3), 0, n); it.requeued = true; } }
+}
+function finishMath(s) { if (s.counted) return; s.counted = true; s.end = now(); mToday().sets++; }
+function mathItem(type, s, it) {
+  const t = MTI[it.type], p = it.p;
+  if (!it.t0) { it.t0 = now(); save(); }
+  const ch = p.ch.map((c, k) => {
+    let cls = ''; if (it.picked != null) { if (k === p.a) cls = 'right'; else if (k === it.picked) cls = 'wrong'; }
+    return `<button class="ch ${cls}" ${it.picked != null ? 'disabled' : ''} data-act="mpick" data-type="${type}" data-idx="${k}"><span>${'ABCDE'[k]}</span>${esc(c)}</button>`;
+  }).join('');
+  let fb = '';
+  if (it.picked != null) {
+    const ok = it.picked === p.a;
+    const head = `<div class="fb ${ok ? 'ok' : 'no'}">${ok ? '✓ Correct!' : 'Not quite'}${!ok && it.ms < 30000 ? ` — only ${Math.round(it.ms / 1000)} s. Slow down and check your work.` : ''}</div>`;
+    const info = `<div class="info"><p>${esc(p.why)}</p><p class="muted"><b>${esc(t.name)}:</b> ${esc(t.how)}</p></div>`;
+    fb = ok ? head + rateBlock(type, it, 'How sure were you?') + explainBtn(type, it) + (it.explain ? info : '') : head + info + rateBlock(type, it, 'How sure were you?');
+  }
+  return `<div class="qcard"><div class="kicker">${esc(t.name)} ${dots(mLv(it.type))}</div><div class="stem math">${esc(p.q).replace(/\n/g, '<br>')}</div></div><div class="choices">${ch}</div>${fb}`;
+}
+const NO_MATH = `<div class="card"><b>Math isn't downloaded yet.</b><p class="small">Close the app and open it again while online. Your progress is safe.</p><button class="cta" data-go="home">Back to Climb</button></div>`;
+function mathSessionView(type) {
+  if (!MT.length) return NO_MATH;
+  let s = cur(type);
+  if (!s) {
+    const last = S.sessions[type];
+    if (last && last.done && last.total) return mathDone(type, last);
+    s = newMathSession(type, last && last.tid);
+    if (!s.items.length) return NO_MATH;
+  }
+  const it = s.items[s.i];
+  const head = `<div class="shead"><button class="ghost" data-go="math" aria-label="Close">✕</button><button class="ghost back" data-act="back" data-type="${type}" ${s.i === 0 ? 'disabled' : ''}>‹ Back</button><div class="prog"><i style="width:${Math.round(100 * s.i / s.items.length)}%"></i></div><span>${s.i + 1}/${s.items.length}</span></div>`;
+  return head + mathItem(type, s, it);
+}
+function mathDone(type, s) {
+  const answered = s.items.filter(x => x.ms != null), avg = answered.length ? answered.reduce((a, x) => a + x.ms, 0) / answered.length : 0;
+  const pace = avg && avg < MATH_PACE * 0.35 ? `<p class="trapmsg">About <b>${fmt(avg)}</b> per question. On test day you have about <b>1:45</b> each — use the extra time to check your work.</p>` : avg ? `<p class="muted">About <b>${fmt(avg)}</b> per question · test-day pace about 1:45</p>` : '';
+  const newly = (s.newly || []).map(id => `<div class="card note">🎉 <b>${esc(MTI[id].name)}</b> mastered — it won’t come up anymore.</div>`).join('');
+  const left = MT.length - mMastered();
+  return `<div class="done"><div class="kicker">${type === 'mtype' ? esc((MTI[s.tid] || {}).name || 'Math') : 'Math practice'}</div><h1>${s.right}/${s.total}</h1>${pace}${newly}
+    <p class="muted">${left ? `${mMastered()} of ${MT.length} types mastered · ${left} to go` : `All ${MT.length} math types mastered!`}</p>
+    <button class="cta" data-act="again" data-type="${type}">${type === 'mtype' ? 'Five more' : left ? 'Another set' : 'Mixed review'}</button>
+    <button class="ghost wide" data-act="review" data-type="${type}">Review answers</button><button class="ghost wide" data-go="math">Back to Math</button></div>`;
+}
+views.mset = () => mathSessionView('mset');
+views.mtype = () => mathSessionView('mtype');
+function mathCard() {
+  if (!MT.length) return '';
+  const d = mToday(), ms = cur('mset'), m = mMastered(), act = MT.filter(t => mLv(t.id) < 3);
+  return `<div class="card rcard"><div class="srow"><b>Math</b><span>Mastered ${m}/${MT.length} · today ${d.n} answered</span></div>
+    ${act.length ? `<div class="rgrid">${act.map(t => `<div class="rskill"><span class="nm">${esc(t.short)}</span>${dots(mLv(t.id))}<span class="pc"></span></div>`).join('')}</div>` : '<p class="muted small">All types mastered. Mixed review is optional.</p>'}
+    <div class="rbtns"><button class="cta sm" data-act="start" data-type="mset">${ms ? 'Resume math' : act.length ? 'Practice math' : 'Mixed review'}</button><button class="ghost" data-go="math">All types</button></div></div>`;
+}
+views.math = () => {
+  if (!MT.length) return NO_MATH;
+  const d = mToday(), ms = cur('mset'), m = mMastered(), left = MT.length - m;
+  const rows = MT.map(t => { const p = mts(t.id), done = p.lv >= 3;
+    return `<button class="wrow ${done ? 'mdone' : ''}" data-act="mstart" data-tid="${t.id}"><b>${esc(t.name)}</b><em class="b">${done ? 'Mastered' : esc(t.from)}</em>${p.right + p.wrong ? `<em class="b">${p.right}/${p.right + p.wrong}</em>` : ''}<span class="dots">${dots(p.lv)}</span></button>`; }).join('');
+  return `<div class="topline"><h2>Math</h2><span class="muted">Today: ${d.n} answered</span></div>
+    <div class="card"><div class="srow"><b>${m} of ${MT.length} types mastered</b></div><div class="bar thin"><i style="width:${Math.round(100 * m / MT.length)}%"></i></div>
+      <p class="muted small">Every type here is one you missed on a practice test, so each starts at 0 dots. A right answer you’re sure of adds a dot. <b>Mastered</b> = 3 right-and-sure in a row, across two different days or sets — then that type stops coming up.</p></div>
+    <button class="cta" data-act="start" data-type="mset">${ms ? 'Resume math' : left ? 'Practice math' : 'Mixed review'}<small>${ms ? `${ms.i + 1} of ${ms.items.length}` : left ? '6 questions · from the types you haven’t mastered' : 'optional · all types mastered'}</small></button>
+    <div class="card note"><b>No calculator</b> on the SSAT — work these on scratch paper. <b>Pace (1.5×):</b> about 1:45 per question. Most of your misses were careless, so check each answer before tapping.</div>
+    <h3 class="sub2">Question types</h3><p class="muted small">Tags show which practice test you missed it on. Tap a type to practice 5 of just that kind.</p><div class="list">${rows}</div>
+    <details class="card"><summary><b>How to solve each type</b></summary>${MT.map(t => `<p><b>${esc(t.name)}.</b> ${esc(t.how)}</p>`).join('')}</details>`;
+};
+
 // ---------- actions ----------
 function advance(type) {
   const s = S.sessions[type]; s.i++;
-  if (s.i >= s.items.length) { s.done = true; if (type === 'rpass' || type === 'rdrill') finishReading(s); }
+  // types mastered during this set don't come up again (except in an optional review or a chosen type)
+  if (type === 'mset' && !s.review) s.items = s.items.filter((x, k) => k < s.i || x.picked != null || mLv(x.type) < 3);
+  if (s.i >= s.items.length) { s.done = true; if (type === 'rpass' || type === 'rdrill') finishReading(s); if (isMath(type)) finishMath(s); }
   save(); render(); window.scrollTo(0, 0);
 }
 // The rating decides when the word comes back. Re-rating a reviewed question first restores the word's earlier state.
@@ -541,10 +651,18 @@ document.addEventListener('click', ev => {
   const act = el.dataset.act, type = el.dataset.type;
   const s = type ? S.sessions[type] : null; const it = s ? s.items[s.i] : null;
   switch (act) {
-    case 'start': if ((type === 'rpass' || type === 'rdrill') && !RD.passages.length) { go(type); break; }
-      if (!cur(type)) (type === 'rpass' || type === 'rdrill' ? newReadingSession(type) : newSession(type)); go(type); break;
-    case 'again': if ((type === 'rpass' || type === 'rdrill') && !RD.passages.length) { render(); break; }
-      (type === 'rpass' || type === 'rdrill' ? newReadingSession(type) : newSession(type)); render(); window.scrollTo(0, 0); break;
+    case 'start': if (((type === 'rpass' || type === 'rdrill') && !RD.passages.length) || (isMath(type) && !MT.length)) { go(type); break; }
+      if (!cur(type)) (type === 'rpass' || type === 'rdrill' ? newReadingSession(type) : isMath(type) ? newMathSession(type, S.sessions[type] && S.sessions[type].tid) : newSession(type)); go(type); break;
+    case 'again': if (((type === 'rpass' || type === 'rdrill') && !RD.passages.length) || (isMath(type) && !MT.length)) { render(); break; }
+      (type === 'rpass' || type === 'rdrill' ? newReadingSession(type) : isMath(type) ? newMathSession(type, s && s.tid) : newSession(type)); render(); window.scrollTo(0, 0); break;
+    case 'mstart': if (!MTI[el.dataset.tid]) break; newMathSession('mtype', el.dataset.tid); go('mtype'); break;
+    case 'mpick': {
+      it.picked = +el.dataset.idx; it.ms = now() - (it.t0 || now());
+      const ok = it.picked === it.p.a; mts(it.type);
+      s.total++; if (ok) { s.right++; s.gained += gain(10); }
+      mToday().n++;
+      S.math.hist.push({ type: it.type, ok, ms: it.ms, t: now() }); if (S.math.hist.length > 600) S.math.hist.shift();
+      tickDay(); save(); render(); break; }
     case 'rstart': if (!RP[el.dataset.pid]) break; newReadingSession('rpass', el.dataset.pid); go('rpass'); break;
     case 'rpick': {
       const q = RQ[it.id]; it.picked = +el.dataset.idx; it.ms = now() - (it.t0 || now());
@@ -560,7 +678,7 @@ document.addEventListener('click', ev => {
     case 'explain': it.explain = true; save(); render(); break;
     case 'rate': {
       const v = el.dataset.v;
-      if (it.kind === 'ana') { S.anaRate[it.id] = v; it.rate = v; } else if (it.kind === 'rq') rateRq(it, v); else rateWord(s, it, v);
+      if (it.kind === 'ana') { S.anaRate[it.id] = v; it.rate = v; } else if (it.kind === 'rq') rateRq(it, v); else if (it.kind === 'mq') rateMq(s, it, v); else rateWord(s, it, v);
       advance(type); break; }
     case 'redo': {
       const a = ANA[it.id]; const st = S.stats.bridge[a.b];
@@ -719,6 +837,7 @@ const HELP = [
   ['Add a word — anytime', `See a word you don’t know — in your book, a practice test, anywhere? Tap the orange <b>＋ Word</b> button in the bottom bar. It works on every screen, even in the middle of a question, and you land right back where you were.<br><br>Online, the app looks up the <b>definition, synonyms, opposites, and look-alikes</b> and starts quizzing you. Offline, it saves the word and looks it up as soon as you’re back online.`],
   ['Words & Progress', `The <b>Climb</b> screen shows today’s target, your overall learning, and how many words sit at each level. <b>Words</b> lists everything, with dots showing how well you know each word (3 dots = mastered). Tap a word for its card.<br><br><b>Progress</b> shows your accuracy and which analogy bridges need work. Every right answer climbs you higher — from Basecamp toward Everest.`],
   ['Reading', `The <b>Reading</b> tab has its own practice: short passages with SSAT-style questions, and <b>Quick drills</b> on words in context, small words like “only” and “of course,” metaphors, and inferences.<br><br>Each question type — details, language, intent, inferring — gets its own dots based on your recent answers. Aim for <b>one passage and one drill set a day</b>, and about 8 minutes per passage.`],
+  ['Math', `The <b>Math</b> tab practices the <b>9 kinds of questions</b> you missed on your practice tests (unit conversions, cube puzzles, slopes, median & mode, and more). Every question is new each time.<br><br>Each type starts at 0 dots. Right and sure adds a dot. <b>Mastered</b> takes 3 right-and-sure in a row on two different sets — then that type stops coming up. Use scratch paper, no calculator.`],
   ['Pace on test day', `With 1.5× time you get about <b>30 seconds per synonym</b> and <b>60 seconds per analogy</b>. Finishing early means you rushed — go back and check.<br><br>Tap <b>?</b> on the Climb screen any time to see these tips again.`]
 ];
 function openHelp(i = 0) {
