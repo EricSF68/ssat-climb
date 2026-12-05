@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const KEY = 'climb.v1';
-const APP_VERSION = '1.10';
+const APP_VERSION = '1.11';
 const TEST_DAY = new Date(2026, 11, 15); // test moved from Sat Dec 12 to Tue Dec 15
 const DAY = 86400000;
 // Word levels (dots): 0 = don't know it, 1 = not sure, 2 = I know it, 3 = mastered (a 2-dot word confirmed correct again)
@@ -98,6 +98,15 @@ function genDef(w) {
   const wrong = pick(pool, 4).map(x => x.w);
   return { kind: 'def', w, choices: shuffle([w, ...wrong]), ans: w, picked: null, t0: null, ms: null };
 }
+// Word → definition: pick the meaning of the word from five definitions (the others belong to other words of the same kind)
+function genWdef(w) {
+  const e = entry(w); if (!e.d) return genSyn(w);
+  const pool = allEntries().filter(x => x.w !== w && x.d && x.d !== e.d && (x.p === e.p || !e.p) && !near(x.w, [w]));
+  const others = pick(pool, 4), owners = {}; others.forEach(x => owners[x.d] = x.w);
+  return { kind: 'wdef', w, choices: shuffle([e.d, ...others.map(x => x.d)]), ans: e.d, owners, picked: null, t0: null, ms: null };
+}
+// Today's climb rotates the three word formats: synonym, word → definition, synonym, definition → word
+function genWordMix(w, i) { const e = entry(w), f = ['syn', 'wdef', 'syn', 'def'][i % 4]; return f === 'syn' && e.s && e.s.length ? genSyn(w) : f === 'def' || !e.d ? genDef(w) : genWdef(w); }
 function genWordQ(w) { const e = entry(w); return (e.s && e.s.length && Math.random() < 0.8) ? genSyn(w) : genDef(w); }
 
 // Weighted random pick: words you know least are far more likely to come up (Don't know 10 : Not sure 6 : not sorted 4 : Know it 1.5 : Mastered 0.3)
@@ -150,11 +159,8 @@ function newSession(type) {
   if (type === 'today') {
     const learn = allEntries().filter(e => quizzable(e) && !ws(e.w).intro && status(e.w) === 0).slice(0, 3);
     items = [...learn.map(e => ({ kind: 'learn', w: e.w }))];
-    const words = wordQueue(8);
-    const anas = anaQueue(4);
-    const mixed = [];
-    words.forEach((w, i) => { mixed.push(genWordQ(w)); if (i % 2 === 1 && anas.length) mixed.push(anas.shift()); });
-    items = items.concat(mixed, anas, todayExtras());
+    // words only — analogies are practiced separately in the Analogies tab
+    items = items.concat(wordQueue(12).map(genWordMix), todayExtras());
   }
   if (type === 'triage') items = toSort().slice(0, 20).map(e => ({ kind: 'triage', w: e.w }));
   S.sessions[type] = { type, items, i: 0, gained: 0, right: 0, total: 0, done: !items.length, full: type === 'today' };
@@ -291,9 +297,11 @@ function itemView(type, it) {
       <p class="muted">Do you know this word?</p></div>
       <div class="tri"><button data-act="tri" data-type="${type}" data-v="dont">Don’t know it<small>0 dots</small></button><button data-act="tri" data-type="${type}" data-v="unsure">Not sure<small>1 dot</small></button><button data-act="tri" data-type="${type}" data-v="know">I know it<small>2 dots</small></button></div>`;
   }
-  if (it.kind === 'syn' || it.kind === 'def') {
+  if (it.kind === 'syn' || it.kind === 'def' || it.kind === 'wdef') {
     const e = entry(it.w);
-    const stem = it.kind === 'syn' ? `<div class="stem big">${esc(e.w.toUpperCase())}:</div>` : `<div class="kicker">Which word means…</div><div class="stem">${esc(e.d)}</div>`;
+    const stem = it.kind === 'syn' ? `<div class="stem big">${esc(e.w.toUpperCase())}:</div>`
+      : it.kind === 'wdef' ? `<div class="kicker">What does it mean?</div><div class="stem big">${esc(e.w.toUpperCase())}</div>`
+      : `<div class="kicker">Which word means…</div><div class="stem">${esc(e.d)}</div>`;
     const ch = it.choices.map((c, k) => {
       let cls = ''; if (it.picked != null) { if (c === it.ans) cls = 'right'; else if (c === it.picked) cls = 'wrong'; }
       return `<button class="ch ${cls}" ${it.picked != null ? 'disabled' : ''} data-act="pick" data-type="${type}" data-k="${k}"><span>${'ABCDE'[k]}</span>${esc(c)}</button>`;
@@ -340,6 +348,7 @@ function answerInfo(it) {
   const ok = it.picked === it.ans;
   const line = (label, x) => { const g = glossOf(x); return `<p><b>${label} ${esc(x)}</b>${g ? ` — ${esc(g)}` : ''}</p>`; };
   if (it.kind === 'def') return ok ? '' : `<div class="info ans">${line('You picked:', it.picked)}</div>`;
+  if (it.kind === 'wdef') return ok ? '' : `<div class="info ans"><p class="muted">The meaning you picked belongs to <b>${esc((it.owners || {})[it.picked] || 'another word')}</b>.</p></div>`;
   return `<div class="info ans">${line(ok ? 'Answer:' : 'Right answer:', it.ans)}${ok ? '' : `<div class="muted">${line('You picked:', it.picked)}</div>`}</div>`;
 }
 const RATES = [['dont', 'Don’t know it'], ['guess', 'Guessed'], ['unsure', 'Not sure'], ['know', 'I know it']];
@@ -653,6 +662,11 @@ function todayPartDone(s) {
 }
 // a climb already started before this update gets its reading and math added at the end
 { const td = S.sessions.today; if (td && !td.done && !td.full) { td.items = td.items.concat(todayExtras()); td.full = true; save(); } }
+{ const td = S.sessions.today;
+  if (td && !td.done && !td.noAna) {
+    const fresh = wordQueue(12).filter(w => !td.items.some(x => x.w === w)); let n = 0;
+    td.items = td.items.map((x, k) => (x.kind === 'ana' && k >= td.i && x.picked == null && !x.bridge && fresh[n]) ? genWordMix(fresh[n++], n) : x);
+    td.noAna = true; save(); } }
 
 // ---------- actions ----------
 function advance(type) {
@@ -865,7 +879,7 @@ $('#sheet').addEventListener('click', ev => { if (ev.target.id === 'sheet' && !$
 // ---------- help / onboarding ----------
 const HELP = [
   ['Welcome to SSAT Climb', `Your verbal trainer for the SSAT: <b>synonyms, analogies, and words you don’t know yet</b>. About 15–30 minutes a day, alongside your prep book.<br><br>It works <b>with no internet</b> once it’s installed, and it always remembers exactly where you stopped.`],
-  ['Today’s climb', `The big orange button on the Climb screen. It's your whole day in one go, about 30 minutes, in three parts:<br><b>1. Words</b> — new word cards, synonyms, and analogies.<br><b>2. Reading</b> — one passage (or quick drills if you already read one today).<br><b>3. Math</b> — a few questions from the types you haven’t mastered.<br><br>Missed words come back sooner. Mastered math types drop out, so the day gets shorter as you improve.`],
+  ['Today’s climb', `The big orange button on the Climb screen. It's your whole day in one go, about 30 minutes, in three parts:<br><b>1. Words</b> — new word cards, then synonyms, word → meaning, and meaning → word. (Analogies are in their own tab — do them when you’re ready.)<br><b>2. Reading</b> — one passage (or quick drills if you already read one today).<br><b>3. Math</b> — a few questions from the types you haven’t mastered.<br><br>Missed words come back sooner. Mastered math types drop out, so the day gets shorter as you improve.`],
   ['Sort your words', `Go through the words 20 at a time — words from your practice test first, then common SSAT words. Tap <b>Don’t know it</b> (0 dots — you get a learning card first), <b>Not sure</b> (1 dot), or <b>I know it</b> (2 dots). The 3rd dot, <b>Mastered</b>, only comes when you answer a 2-dot word right again and tap I know it. Be honest — the words you know least come up most.`],
   ['Synonyms', `Pick the word that means the same thing. <b>Read all five choices</b> before tapping.<br><br>Watch for traps: an <b>opposite</b> of the word, or a word that <b>looks or sounds alike</b> (dubious vs. devious). The app tells you when you fell for one.<br><br>After each answer, tell the app how well you know the word: <b>Don’t know it</b> or <b>Guessed</b> (0 dots), <b>Not sure</b> (1 dot), <b>I know it</b> (2 dots — or Mastered if it already had 2). Miss a word you said you know and it drops to 1 dot. When you miss, you see what the right answer and your pick mean. Tap <b>Explain</b> on a right answer to see why.`],
   ['Analogies: bridge first', `<b>Step 1:</b> before you see the choices, pick how the two words are related — the “bridge.”<br><b>Step 2:</b> try that exact bridge on every choice.<br><br>Changed your mind? <b>Change my bridge / answer</b> lets you redo it. <b>‹ Back</b> at the top lets you look at earlier questions.<br><br>The Bridge guide (Analogies screen, top right) lists all 15 bridges with examples.`],
