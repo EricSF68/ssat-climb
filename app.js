@@ -2,14 +2,14 @@
 (() => {
 'use strict';
 const KEY = 'climb.v1';
-const APP_VERSION = '1.4';
+const APP_VERSION = '1.5';
 const TEST_DAY = new Date(2026, 11, 12);
 const DAY = 86400000;
 // Word levels (dots): 0 = don't know it, 1 = not sure, 2 = I know it, 3 = mastered (a 2-dot word confirmed correct again)
 const LV_DAYS = [0, 1, 3, 10];           // when a word at each level is due again
 const LV_WEIGHT = [10, 6, 1.5, 0.3];     // how likely a word at each level is to be picked; not-yet-sorted words = 4
 const LV_NAME = ['Don’t know it', 'Not sure', 'I know it', 'Mastered'];
-const GOAL_END = new Date(2026, 11, 6);  // daily target finishes every word by the end of Sun Dec 6 (10 days from Nov 27)
+const GOAL_END = new Date(2026, 11, 11); // daily target finishes every word by the end of Fri Dec 11, the day before the test
 const SUMMITS = [[0,'Basecamp'],[1917,'Mt. Washington'],[4806,'Mont Blanc'],[5895,'Kilimanjaro'],[6190,'Denali'],[6961,'Aconcagua'],[8849,'Everest']];
 const POS = {n:'noun', v:'verb', adj:'adjective', adv:'adverb'};
 const $ = s => document.querySelector(s);
@@ -48,6 +48,15 @@ function ws(w) { // per-word progress
 // -1 = not sorted yet (never sorted, answered or added); otherwise the 0–3 level
 function status(w) { const p = S.words[w]; if (!p || (!p.triage && p.right + p.wrong === 0 && !isMine(w))) return -1; return p.lv || 0; }
 function setLv(p, lv) { p.lv = lv; p.due = now() + LV_DAYS[lv] * DAY; }
+// One-time resets after a practice test: every listed word goes to 0 dots (Don't know it), once per test.
+S.applied = S.applied || {};
+(window.RESETS || []).forEach(r => {
+  if (S.applied[r.id]) return;
+  r.words.forEach(w => { if (!entry(w)) return; const p = ws(w); setLv(p, 0); p.due = 0; p.triage = p.triage || 'dont'; p.intro = false; p.rate = null; });
+  S.applied[r.id] = now(); save();
+});
+// words from the latest practice-test misses get extra priority
+const FOCUS = new Set(((window.RESETS || []).slice(-1)[0] || { words: [] }).words);
 // meaning of any answer word: a headword's definition, the built-in glossary, or one fetched online
 function glossOf(x) { const k = String(x).toLowerCase(); const e = entry(k); return (e && e.d) || (window.GLOSS || {})[k] || S.gloss[k] || ''; }
 const quizzable = e => e && ((e.s && e.s.length) || e.d);
@@ -100,6 +109,7 @@ function wordQueue(n) {
     if (st >= 2 && p.due > t) wt *= 0.4;            // known words that aren't due yet: even less likely
     if (isMine(e.w)) wt *= 1.5;
     if (e.src === 't1') wt *= 1.3;
+    if (FOCUS.has(e.w)) wt *= 1.6;
     if (p.last && t - p.last < 15 * 60000) wt *= 0.15; // just practiced: give it a rest
     return { w: e.w, k: Math.pow(Math.random(), 1 / wt) };
   }).sort((a, b) => b.k - a.k).slice(0, n).map(x => x.w);
@@ -212,23 +222,24 @@ function levelCounts() {
 const points = c => c[1] + 2 * c[2] + 3 * c[3];
 function daily(c) {
   const k = todayKey();
-  if (!S.daily || S.daily.date !== k) {
+  if (!S.daily || S.daily.date !== k || S.daily.end !== +GOAL_END) {
     const total = 3 * allEntries().length, start = points(c);
-    const days = Math.max(1, Math.round((GOAL_END - new Date(new Date().toDateString())) / DAY) + 1);
-    S.daily = { date: k, start, goal: Math.max(1, Math.ceil((total - start) / days)), days }; save();
+    const days = Math.round((GOAL_END - new Date(new Date().toDateString())) / DAY) + 1;
+    S.daily = { date: k, end: +GOAL_END, start, goal: days > 0 ? Math.max(1, Math.ceil((total - start) / days)) : 0, days }; save();
   }
   return S.daily;
 }
 const dots = n => n < 0 ? '<span class="dd none">–</span>' : `<span class="dd">${[1, 2, 3].map(i => `<i class="${n >= i ? 'f' : ''}"></i>`).join('')}</span>`;
 function statsCard() {
   const c = levelCounts(), n = allEntries().length, pts = points(c), d = daily(c);
-  const done = Math.max(0, pts - d.start), dp = Math.min(100, Math.round(100 * done / d.goal)), overall = Math.round(100 * pts / (3 * n));
+  const done = Math.max(0, pts - d.start), dp = d.goal ? Math.min(100, Math.round(100 * done / d.goal)) : 0, overall = Math.round(100 * pts / (3 * n));
   const pc = x => Math.round(100 * x / n);
   const rows = [[3, 'Mastered', 'm3'], [2, 'I know it', 'm2'], [1, 'Not sure', 'm1'], [0, 'Don’t know it', 'm0'], [-1, 'Not sorted yet', 'mx']];
   return `<div class="card statcard">
-    <div class="srow"><b>Today’s target</b><span>${done} / ${d.goal} dots · <b>${dp}%</b></span></div>
+    ${d.goal ? `<div class="srow"><b>Today’s target</b><span>${done} / ${d.goal} dots · <b>${dp}%</b></span></div>
     <div class="bar"><i style="width:${dp}%"></i></div>
-    <small class="muted">Resets at midnight · pace to finish every word by Sun, Dec 6${d.days > 1 ? ` (${d.days} days incl. today)` : ''}</small>
+    <small class="muted">Resets at midnight · pace to finish every word by Fri, Dec 11${d.days > 1 ? ` (${d.days} days incl. today)` : ' — last day'}</small>`
+    : `<div class="srow"><b>Today</b><span>${done} dots gained</span></div><small class="muted">The goal date (Dec 11) has passed — keep reviewing your weakest words.</small>`}
     <div class="srow"><b>Overall learning</b><span><b>${overall}%</b> · ${pts} of ${3 * n} dots</span></div>
     <div class="stack">${rows.map(([lv, , cls]) => `<i class="${cls}" style="width:${100 * c[lv] / n}%"></i>`).join('')}</div>
     <div class="lvtable">${rows.map(([lv, name, cls]) => `<button data-go="words" data-filter="lv${lv}"><span class="key ${cls}"></span>${dots(lv)}<span class="nm">${name}</span><b>${c[lv]}</b><span class="pc">${pc(c[lv])}%</span></button>`).join('')}</div>
@@ -263,7 +274,7 @@ function itemView(type, it) {
   if (it.kind === 'learn') return learnCard(it.w, `<button class="cta" data-act="next" data-type="${type}">Got it</button>`, 'New word');
   if (it.kind === 'triage') {
     const e = entry(it.w);
-    const src = e.src === 't1' ? 'From your Test 1 misses' : isMine(e.w) ? 'A word you added' : 'Common SSAT word';
+    const src = e.src === 't1' ? 'From your Test 1 misses' : e.src === 't2' ? 'From your Test 2 misses' : isMine(e.w) ? 'A word you added' : 'Common SSAT word';
     return `<div class="qcard"><div class="kicker">${src}</div><div class="stem big">${esc(e.w.toUpperCase())}</div>
       <p class="muted">Do you know this word?</p></div>
       <div class="tri"><button data-act="tri" data-type="${type}" data-v="dont">Don’t know it<small>0 dots</small></button><button data-act="tri" data-type="${type}" data-v="unsure">Not sure<small>1 dot</small></button><button data-act="tri" data-type="${type}" data-v="know">I know it<small>2 dots</small></button></div>`;
@@ -345,11 +356,12 @@ views.words = () => {
     const p = S.words[e.w];
     if (f === 'mine') return isMine(e.w);
     if (f === 't1') return e.src === 't1';
+    if (f === 't2') return e.src === 't2' || FOCUS.has(e.w);
     if (/^lv-?\d$/.test(f)) return status(e.w) === +f.slice(2);
     if (f === 'help') return e.lookup === 'failed' || e.lookup === 'pending';
     return true;
   }).sort((a, b) => isMine(b.w) - isMine(a.w) || a.w.localeCompare(b.w));
-  const tabs = [['all','All'],['lv0','Don’t know'],['lv1','Not sure'],['lv2','Know it'],['lv3','Mastered'],['lv-1','Not sorted'],['mine','Added'],['t1','Test 1']];
+  const tabs = [['all','All'],['lv0','Don’t know'],['lv1','Not sure'],['lv2','Know it'],['lv3','Mastered'],['lv-1','Not sorted'],['t2','Test 2'],['mine','Added'],['t1','Test 1']];
   return `<div class="topline"><h2>Words</h2><button class="link" data-act="addopen">+ Add</button></div>
     <div class="seg">${tabs.map(([k, l]) => `<button class="${f === k ? 'on' : ''}" data-act="filter" data-v="${k}">${l}</button>`).join('')}</div>
     <div class="list">${rows.map(e => {

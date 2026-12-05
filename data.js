@@ -346,7 +346,45 @@ window.WORDS = [
 {w:"vivacious",p:"adj",d:"lively and full of energy",s:["lively","spirited","bubbly","animated"],r:"vivere = to live",e:"The vivacious host kept the show moving.",src:"core"},
 {w:"wane",p:"v",d:"to gradually decrease",s:["diminish","decline","fade","ebb"],r:"the moon waxes and wanes",e:"Interest in the game waned after a week.",src:"core"},
 {w:"whimsical",p:"adj",d:"playfully odd or fanciful",s:["playful","fanciful","quirky","capricious"],r:"whim = a sudden idea",e:"The set had a whimsical, storybook look.",src:"core"},
-{w:"wily",p:"adj",d:"clever in a sneaky way",s:["cunning","crafty","sly","shrewd","clever"],r:"wile = a trick",e:"The wily fox outsmarted the hunters.",src:"core"}
+{w:"wily",p:"adj",d:"clever in a sneaky way",s:["cunning","crafty","sly","shrewd","clever"],r:"wile = a trick",e:"The wily fox outsmarted the hunters.",src:"core"},
+// ---------- Words from Official Practice Test 2 misses (added v1.5) ----------
+{w:"exemplify",p:"v",d:"to be a typical example of; to illustrate",s:["illustrate","typify","embody","represent"],r:"example + -fy (make): make into an example",e:"Her calm on the wall exemplifies good climbing technique.",src:"t2"},
+{w:"scalawag",p:"n",d:"a mischievous or dishonest person",s:["rogue","rascal","scoundrel","villain"],r:"",e:"The scalawag sold fake treasure maps at the docks.",src:"t2"},
+{w:"rationale",p:"n",d:"the reasons behind a decision or belief",s:["justification","reasoning","grounds","basis"],r:"related to “rational” (based on reason)",e:"The coach explained the rationale for the new lineup.",src:"t2"},
+{w:"apparition",p:"n",d:"a ghostly figure",s:["ghost","phantom","specter","spirit"],r:"from “appear”: something that suddenly appears",e:"An apparition drifted across the castle hall.",src:"t2"},
+{w:"cleft",p:"n",d:"a split or crack",s:["split","crack","crevice","fissure"],r:"from “cleave” (to split)",e:"She jammed her hand into the cleft in the rock.",src:"t2"},
+{w:"convalesce",p:"v",d:"to recover health after an illness or injury",s:["recuperate","recover","heal","mend"],r:"con- + valescere (grow strong)",e:"He convalesced at home after his knee surgery.",src:"t2"},
+{w:"illustrate",p:"v",d:"to explain or make clear with examples or pictures",s:["exemplify","demonstrate","clarify","show"],r:"",e:"The teacher illustrated the idea with a diagram.",src:"t2"},
+{w:"rogue",p:"n",d:"a dishonest or mischievous person",s:["scoundrel","rascal","villain","scalawag"],r:"",e:"The rogue in our D&D party stole from everyone.",src:"t2"},
+{w:"justification",p:"n",d:"a good reason that shows something is right",s:["rationale","reason","grounds","defense"],r:"justify = show to be just",e:"There’s no justification for cheating.",src:"t2"},
+{w:"recuperate",p:"v",d:"to recover from illness or exhaustion",s:["recover","convalesce","heal","rally"],r:"re- (again) + capere (take): take back your strength",e:"After the marathon she spent a day recuperating.",src:"t2"},
+{w:"detrimental",p:"adj",d:"causing harm or damage",s:["harmful","damaging","deleterious","injurious"],r:"detriment = harm",e:"Staying up late is detrimental to your memory.",src:"t2"},
+{w:"contentious",p:"adj",d:"causing or likely to cause argument",s:["controversial","disputed","divisive","debatable"],r:"related to “contend” (argue, compete)",e:"The new dress code was a contentious issue.",src:"t2"},
+{w:"omniscient",p:"adj",d:"knowing everything",s:["all-knowing","all-seeing"],r:"omni- (all) + scient (knowing, as in science)",e:"The story is told by an omniscient narrator.",src:"t2"},
+{w:"culprit",p:"n",d:"the person responsible for a crime or problem",s:["offender","wrongdoer","perpetrator","criminal"],r:"culpa = fault (culpable)",e:"The dog was the culprit behind the missing sandwich.",src:"t2"},
+{w:"partisan",p:"adj",d:"strongly favoring one side or party",s:["biased","one-sided","partial","prejudiced"],r:"part = side",e:"The debate judge must not be partisan.",src:"t2"},
+{w:"ruthless",p:"adj",d:"without pity or mercy",s:["merciless","pitiless","cruel","heartless"],r:"-less (without) + ruth (pity)",e:"The ruthless warlord showed no mercy.",src:"t2"},
+{w:"minuscule",p:"adj",d:"extremely small",s:["tiny","minute","microscopic","diminutive"],r:"minus = less (think minute, mini)",e:"The bug was minuscule, but its bite was huge.",src:"t2"},
+{w:"precipitous",p:"adj",d:"very steep; also, sudden and hasty",s:["steep","sheer","abrupt","perpendicular"],r:"precipice = a cliff",e:"The trail ended at a precipitous drop.",src:"t2"},
+{w:"mythic",p:"adj",d:"like a myth; legendary or imaginary",s:["legendary","fabled","mythical","fictitious"],r:"",e:"The dragon was a mythic beast from old stories.",src:"t2"},
+{w:"prowess",p:"n",d:"great skill or ability",s:["skill","expertise","mastery","talent"],r:"",e:"Her prowess with the épée won her the bout.",src:"t2"},
+{w:"discretion",p:"n",d:"good judgment and care in what you say or do",s:["prudence","judgment","tact","caution"],r:"related to “discreet”; also “at your discretion” = your choice",e:"Use discretion when sharing a friend’s secret.",src:"t2"},
+{w:"synopsis",p:"n",d:"a brief summary",s:["summary","outline","digest","abstract"],r:"syn- (together) + opsis (view): an overall view",e:"Read the synopsis on the back cover first.",src:"t2"},
+{w:"appraise",p:"v",d:"to judge the value or quality of",s:["assess","evaluate","judge","gauge"],r:"don’t confuse with apprise (inform)",e:"The jeweler appraised the ring.",src:"t2"},
+{w:"adulterate",p:"v",d:"to make impure by adding something worse",s:["contaminate","taint","dilute","pollute"],r:"the opposite of keeping something pure",e:"The cheap juice was adulterated with sugar water.",src:"t2"},
+{w:"compliant",p:"adj",d:"willing to obey or go along",s:["obedient","docile","submissive","yielding"],r:"comply = go along with",e:"The compliant puppy sat on command.",src:"t2"},
+{w:"pretext",p:"n",d:"a false reason given to hide the real one",s:["excuse","pretense","cover","ploy"],r:"pre- (before) + textus (woven): a story woven in front",e:"He called on the pretext of borrowing a book.",src:"t2"},
+{w:"cache",p:"n",d:"a hidden supply of things",s:["stash","hoard","store","stockpile"],r:"French cacher = to hide; pronounced “cash”",e:"The squirrel kept a cache of acorns.",src:"t2"},
+{w:"repertoire",p:"n",d:"all the pieces or skills a performer can do",s:["collection","range","stock","list"],r:"",e:"The pianist added a Chopin étude to her repertoire.",src:"t2"},
+{w:"gruff",p:"adj",d:"rough and unfriendly in voice or manner",s:["brusque","curt","surly","grumpy"],r:"",e:"The gruff stage manager barked orders.",src:"t2"},
+{w:"frail",p:"adj",d:"weak and delicate",s:["weak","feeble","fragile","delicate"],r:"same root as “fragile”",e:"The frail old man walked with a cane.",src:"t2"},
+{w:"seasoned",p:"adj",d:"experienced",s:["experienced","veteran","practiced","expert"],r:"like seasoned wood: aged and ready",e:"A seasoned climber checks the weather first.",src:"t2"},
+{w:"hypocritical",p:"adj",d:"claiming standards you don’t follow yourself",s:["insincere","two-faced","sanctimonious","false"],r:"hypocrisy",e:"It’s hypocritical to complain about noise while blasting music.",src:"t2"},
+{w:"demoralizing",p:"adj",d:"causing someone to lose confidence or hope",s:["discouraging","disheartening","dispiriting","depressing"],r:"de- (remove) + morale",e:"Losing in the final second was demoralizing.",src:"t2"},
+{w:"prevalence",p:"n",d:"how common or widespread something is",s:["commonness","frequency","pervasiveness","extent"],r:"prevalent",e:"The prevalence of phones has changed how kids talk.",src:"t2"},
+{w:"dignified",p:"adj",d:"calm, serious, and deserving respect",s:["stately","noble","distinguished","solemn"],r:"dignity",e:"The ceremony was dignified and quiet.",src:"t2"},
+{w:"mystifying",p:"adj",d:"very puzzling",s:["baffling","bewildering","puzzling","perplexing"],r:"mystery",e:"The magician’s last trick was mystifying.",src:"t2"},
+{w:"grumble",p:"v",d:"to complain in a low, unhappy voice",s:["complain","mutter","gripe","moan"],r:"",e:"He grumbled about the early start.",src:"t2"}
 ];
 
 // ---------- Analogy bridges ----------
@@ -686,3 +724,39 @@ window.GLOSS = {
 "diminish":"to make smaller","decline":"to become less","playful":"full of fun","fanciful":"imaginative and unusual",
 "cunning":"clever at tricking","crafty":"clever in a sly way"
 };
+
+// ---------- Opposites and look-alikes for the Test 2 words ----------
+Object.assign(window.EXTRA, {
+exemplify:[[],["exemplary"]], scalawag:[["hero","saint"],[]], rationale:[[],["rational","ration"]], apparition:[[],["apparatus","appearance"]],
+cleft:[[],["clef"]], convalesce:[["worsen","decline","sicken"],["coalesce"]], illustrate:[["obscure","confuse"],[]], rogue:[["hero","saint"],["rouge"]],
+justification:[[],[]], recuperate:[["worsen","decline","weaken"],["recuperative"]], detrimental:[["beneficial","helpful","advantageous"],[]],
+contentious:[["agreeable","uncontroversial","peaceable"],["conscientious","contented"]], omniscient:[["ignorant","unaware"],["omnipotent"]],
+culprit:[["victim"],[]], partisan:[["neutral","impartial","unbiased"],[]], ruthless:[["merciful","compassionate","kind"],["truthless"]],
+minuscule:[["huge","enormous","gigantic"],["muscle"]], precipitous:[["gradual","gentle","level"],["precipitation"]], mythic:[["real","factual","historical"],["mystic"]],
+prowess:[["incompetence","ineptitude"],["process"]], discretion:[["recklessness","indiscretion","carelessness"],["discrepancy"]], synopsis:[[],["synapse"]],
+appraise:[[],["apprise","praise"]], adulterate:[["purify","refine","cleanse"],[]], compliant:[["defiant","rebellious","disobedient"],["complaint","complacent"]],
+pretext:[[],["context","pretest"]], cache:[[],["cash","cachet"]], repertoire:[[],["reporter"]], gruff:[["friendly","gentle","warm"],["gruel"]],
+frail:[["strong","robust","sturdy"],["flail","trail"]], seasoned:[["inexperienced","green","callow"],[]], hypocritical:[["sincere","genuine","honest"],["hypothetical","hypercritical"]],
+demoralizing:[["encouraging","heartening","uplifting"],[]], prevalence:[["rarity","scarcity"],["prevalent"]], dignified:[["undignified","silly","foolish"],[]],
+mystifying:[["clear","obvious","understandable"],[]], grumble:[["praise","rejoice"],["gamble","rumble"]]
+});
+// Test 2 (Dec 5): every word from a missed question, plus existing words that were the question word, the right answer, or the answer he picked.
+// On the first launch of v1.5 each one is set to 0 dots (Don't know it) once.
+window.RESETS = [{ id: 't2', words: ["exemplify","scalawag","rationale","apparition","cleft","convalesce","illustrate","rogue","justification","recuperate","detrimental","contentious","omniscient","culprit","partisan","ruthless","minuscule","precipitous","mythic","prowess","discretion","synopsis","appraise","adulterate","compliant","pretext","cache","repertoire","gruff","frail","seasoned","hypocritical","demoralizing","prevalence","dignified","mystifying","grumble","superfluous","accolade","feign","auspicious","prudent","impromptu","vigilant"] }];
+// ---------- Meanings of the Test 2 answer words ----------
+Object.assign(window.GLOSS, {
+"typify":"to be a typical example of","rascal":"a mischievous or dishonest person","reasoning":"the thinking behind a conclusion","ghost":"the spirit of a dead person",
+"phantom":"a ghost; something not real","split":"a crack or break","crack":"a narrow break or opening","recover":"to get well again",
+"demonstrate":"to show clearly","scoundrel":"a dishonest, wicked person","reason":"a cause or explanation","controversial":"causing disagreement",
+"disputed":"argued about","all-knowing":"knowing everything","all-seeing":"seeing everything","offender":"a person who breaks a law or rule",
+"wrongdoer":"a person who does wrong","biased":"unfairly favoring one side","one-sided":"favoring one side only","merciless":"showing no mercy",
+"pitiless":"showing no pity","minute":"extremely small (my-NOOT)","steep":"rising or falling sharply","sheer":"almost straight up and down",
+"legendary":"famous from old stories","fabled":"told about in stories","skill":"the ability to do something well","expertise":"expert skill or knowledge",
+"prudence":"careful good judgment","judgment":"the ability to make sensible decisions","summary":"a short statement of the main points","outline":"a short plan of the main points",
+"assess":"to judge the value or quality of","evaluate":"to judge the worth of","contaminate":"to make impure","taint":"to spoil or make impure",
+"pretense":"a false show or claim","stash":"a hidden supply","hoard":"a stored-up supply","collection":"a group of things gathered together",
+"range":"the full set of things available","feeble":"very weak","experienced":"skilled from practice","veteran":"having long experience",
+"insincere":"not meaning what you say","two-faced":"saying one thing and doing another","discouraging":"making someone lose hope","disheartening":"causing loss of hope",
+"commonness":"how common something is","frequency":"how often something happens","stately":"grand and dignified","noble":"having fine qualities; dignified",
+"baffling":"impossible to understand","bewildering":"very confusing","complain":"to say you’re unhappy about something","mutter":"to speak quietly and unclearly, often complaining"
+});
