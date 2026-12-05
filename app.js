@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const KEY = 'climb.v1';
-const APP_VERSION = '1.8';
+const APP_VERSION = '1.9';
 const TEST_DAY = new Date(2026, 11, 12);
 const DAY = 86400000;
 // Word levels (dots): 0 = don't know it, 1 = not sure, 2 = I know it, 3 = mastered (a 2-dot word confirmed correct again)
@@ -154,10 +154,10 @@ function newSession(type) {
     const anas = anaQueue(4);
     const mixed = [];
     words.forEach((w, i) => { mixed.push(genWordQ(w)); if (i % 2 === 1 && anas.length) mixed.push(anas.shift()); });
-    items = items.concat(mixed, anas);
+    items = items.concat(mixed, anas, todayExtras());
   }
   if (type === 'triage') items = toSort().slice(0, 20).map(e => ({ kind: 'triage', w: e.w }));
-  S.sessions[type] = { type, items, i: 0, gained: 0, right: 0, total: 0, done: !items.length };
+  S.sessions[type] = { type, items, i: 0, gained: 0, right: 0, total: 0, done: !items.length, full: type === 'today' };
   save();
   return S.sessions[type];
 }
@@ -205,7 +205,7 @@ views.home = () => {
     <div class="sub">${S.stats.streak ? `🔥 ${S.stats.streak}-day streak · ` : ''}${S.stats.days[todayKey()] || 0} answered today</div>
   </header>
   ${!standalone ? `<div class="card tip">Install first: in Safari tap <b>Share → Add to Home Screen</b>, then study only from the home-screen icon. Progress made in Safari won’t carry over.</div>` : ''}
-  <button class="cta" data-act="start" data-type="today">${td ? 'Resume today’s climb' : 'Start today’s climb'}<small>${td ? `${td.i + 1} of ${td.items.length}` : '~15 min · words + analogies'}</small></button>
+  <button class="cta" data-act="start" data-type="today">${td ? 'Resume today’s climb' : 'Start today’s climb'}<small>${td ? `${td.i + 1} of ${td.items.length}` : '~30 min · words, reading, math'}</small></button>
   ${statsCard()}
   ${readingCard()}
   ${mathCard()}
@@ -264,7 +264,9 @@ function sessionView(type, title) {
     if (s.done) return `<div class="card">Nothing to do here right now.</div>`;
   }
   const it = s.items[s.i];
-  const head = `<div class="shead"><button class="ghost" data-go="home" aria-label="Close">✕</button><button class="ghost back" data-act="back" data-type="${type}" ${s.i === 0 ? 'disabled' : ''} aria-label="Previous question">‹ Back</button><div class="prog"><i style="width:${Math.round(100 * s.i / s.items.length)}%"></i></div><span>${s.i + 1}/${s.items.length}</span></div>`;
+  const part = it.kind === 'rq' ? 1 : it.kind === 'mq' ? 2 : 0, has = k => s.items.some(x => x.kind === k);
+  const parts = type === 'today' && s.full ? `<div class="parts">${[['Words', true], ['Reading', has('rq')], ['Math', has('mq')]].map(([n, on], k) => on ? `<span class="${k === part ? 'on' : k < part ? 'past' : ''}">${n}</span>` : '').join('')}</div>` : '';
+  const head = parts + `<div class="shead"><button class="ghost" data-go="home" aria-label="Close">✕</button><button class="ghost back" data-act="back" data-type="${type}" ${s.i === 0 ? 'disabled' : ''} aria-label="Previous question">‹ Back</button><div class="prog"><i style="width:${Math.round(100 * s.i / s.items.length)}%"></i></div><span>${s.i + 1}/${s.items.length}</span></div>`;
   return head + itemView(type, it);
 }
 function doneView(type, title, s) {
@@ -277,6 +279,8 @@ views.ana = () => `<div class="topline"><h2>Analogies</h2><button class="link" d
 views.triage = () => sessionView('triage', 'Sorted');
 
 function itemView(type, it) {
+  if (it.kind === 'rq') return readingItem(type, S.sessions[type], it);
+  if (it.kind === 'mq') return mathItem(type, S.sessions[type], it);
   if (!it.t0 && it.kind !== 'learn' && it.kind !== 'triage') { it.t0 = now(); save(); }
   if (it.kind === 'learn') return learnCard(it.w, `<button class="cta" data-act="next" data-type="${type}">Got it</button>`, 'New word');
   if (it.kind === 'triage') {
@@ -451,7 +455,8 @@ function passageHTML(p, hl) {
 function readingItem(type, s, it) {
   const q = RQ[it.id], c = RCAT[q.cat];
   if (!it.t0) { it.t0 = now(); save(); }
-  const top = type === 'rpass' ? passageHTML(RP[s.pid], q.lines) : `<div class="passage drill"><div class="tx">${esc(q.text)}</div></div>`;
+  const pid = type === 'rpass' ? s.pid : q.pid;
+  const top = pid ? passageHTML(RP[pid], q.lines) : `<div class="passage drill"><div class="tx">${esc(q.text)}</div></div>`;
   const ch = it.order.map((idx, k) => {
     let cls = ''; if (it.picked != null) { if (idx === q.a) cls = 'right'; else if (idx === it.picked) cls = 'wrong'; }
     return `<button class="ch ${cls}" ${it.picked != null ? 'disabled' : ''} data-act="rpick" data-type="${type}" data-idx="${idx}"><span>${'ABCDE'[k]}</span>${esc(q.ch[idx])}</button>`;
@@ -620,11 +625,40 @@ views.math = () => {
     <details class="card"><summary><b>How to solve each type</b></summary>${MT.map(t => `<p><b>${esc(t.name)}.</b> ${esc(t.how)}</p>`).join('')}</details>`;
 };
 
+// ---------- today's climb: words, then reading, then math ----------
+// Reading: one passage (or 4 quick drills if a passage was already done today). Math: up to 4 questions from types not yet mastered.
+function todayExtras() {
+  const out = [], mk = id => ({ kind: 'rq', id, order: shuffle([0, 1, 2, 3, 4]), picked: null, rate: null, explain: false, t0: null, ms: null });
+  if (RD.passages.length) {
+    if (!rToday().passages) pickPassage().qs.forEach(q => out.push(mk(q.id)));
+    else RD.drills.map(d => ({ id: d.id, k: Math.pow(Math.random(), 1 / (qWeight(d.id) * catWeight(d.cat))) })).sort((a, b) => b.k - a.k).slice(0, 4).forEach(x => out.push(mk(x.id)));
+  }
+  if (MT.length && mToday().n < 6) {
+    MT.filter(t => mLv(t.id) < 3).map(t => ({ id: t.id, k: Math.pow(Math.random(), 1 / [5, 3, 1.5][mLv(t.id)]) }))
+      .sort((a, b) => b.k - a.k).slice(0, 4).forEach(x => { const q = mkMq(x.id); if (q) out.push(q); });
+  }
+  return out;
+}
+// when the last reading (or math) question of today's climb is answered, count it like a passage / drill set / math set
+function todayPartDone(s) {
+  const prev = s.items[s.i - 1], next = s.items[s.i];
+  if (!prev || (next && next.kind === prev.kind)) return;
+  if (prev.kind === 'rq') {
+    const rqItems = s.items.filter(x => x.kind === 'rq'), pid = RQ[rqItems[0].id].pid;
+    if (s.readCounted) return; s.readCounted = true;
+    if (pid) { rToday().passages++; const t0 = rqItems[0].t0 || now(); (S.reading.times[pid] = S.reading.times[pid] || []).push(now() - t0); } else rToday().drills++;
+  }
+  if (prev.kind === 'mq' && !s.mathCounted) { s.mathCounted = true; mToday().sets++; }
+}
+// a climb already started before this update gets its reading and math added at the end
+{ const td = S.sessions.today; if (td && !td.done && !td.full) { td.items = td.items.concat(todayExtras()); td.full = true; save(); } }
+
 // ---------- actions ----------
 function advance(type) {
   const s = S.sessions[type]; s.i++;
+  if (type === 'today') todayPartDone(s);
   // types mastered during this set don't come up again (except in an optional review or a chosen type)
-  if (type === 'mset' && !s.review) s.items = s.items.filter((x, k) => k < s.i || x.picked != null || mLv(x.type) < 3);
+  if ((type === 'mset' && !s.review) || type === 'today') s.items = s.items.filter((x, k) => k < s.i || x.picked != null || x.kind !== 'mq' || mLv(x.type) < 3);
   if (s.i >= s.items.length) { s.done = true; if (type === 'rpass' || type === 'rdrill') finishReading(s); if (isMath(type)) finishMath(s); }
   save(); render(); window.scrollTo(0, 0);
 }
@@ -830,7 +864,7 @@ $('#sheet').addEventListener('click', ev => { if (ev.target.id === 'sheet' && !$
 // ---------- help / onboarding ----------
 const HELP = [
   ['Welcome to SSAT Climb', `Your verbal trainer for the SSAT: <b>synonyms, analogies, and words you don’t know yet</b>. About 15–30 minutes a day, alongside your prep book.<br><br>It works <b>with no internet</b> once it’s installed, and it always remembers exactly where you stopped.`],
-  ['Today’s climb', `The big orange button on the Climb screen. Each round mixes <b>new word cards</b>, <b>synonym questions</b>, and <b>analogies</b>, picked from what you need most.<br><br>Missed words come back sooner. Words you know show up less often.`],
+  ['Today’s climb', `The big orange button on the Climb screen. It's your whole day in one go, about 30 minutes, in three parts:<br><b>1. Words</b> — new word cards, synonyms, and analogies.<br><b>2. Reading</b> — one passage (or quick drills if you already read one today).<br><b>3. Math</b> — a few questions from the types you haven’t mastered.<br><br>Missed words come back sooner. Mastered math types drop out, so the day gets shorter as you improve.`],
   ['Sort your words', `Go through the words 20 at a time — words from your practice test first, then common SSAT words. Tap <b>Don’t know it</b> (0 dots — you get a learning card first), <b>Not sure</b> (1 dot), or <b>I know it</b> (2 dots). The 3rd dot, <b>Mastered</b>, only comes when you answer a 2-dot word right again and tap I know it. Be honest — the words you know least come up most.`],
   ['Synonyms', `Pick the word that means the same thing. <b>Read all five choices</b> before tapping.<br><br>Watch for traps: an <b>opposite</b> of the word, or a word that <b>looks or sounds alike</b> (dubious vs. devious). The app tells you when you fell for one.<br><br>After each answer, tell the app how well you know the word: <b>Don’t know it</b> or <b>Guessed</b> (0 dots), <b>Not sure</b> (1 dot), <b>I know it</b> (2 dots — or Mastered if it already had 2). Miss a word you said you know and it drops to 1 dot. When you miss, you see what the right answer and your pick mean. Tap <b>Explain</b> on a right answer to see why.`],
   ['Analogies: bridge first', `<b>Step 1:</b> before you see the choices, pick how the two words are related — the “bridge.”<br><b>Step 2:</b> try that exact bridge on every choice.<br><br>Changed your mind? <b>Change my bridge / answer</b> lets you redo it. <b>‹ Back</b> at the top lets you look at earlier questions.<br><br>The Bridge guide (Analogies screen, top right) lists all 15 bridges with examples.`],
