@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const KEY = 'climb.v1';
-const APP_VERSION = '1.5';
+const APP_VERSION = '1.6';
 const TEST_DAY = new Date(2026, 11, 12);
 const DAY = 86400000;
 // Word levels (dots): 0 = don't know it, 1 = not sure, 2 = I know it, 3 = mastered (a 2-dot word confirmed correct again)
@@ -177,10 +177,13 @@ const views = {};
 function go(view, extra) { S.ui.view = view; if (extra) Object.assign(S.ui, extra); save(); render(); window.scrollTo(0, 0); }
 function render() {
   const v = S.ui.view;
-  const tab = { home: 'home', today: 'home', triage: 'home', syn: 'syn', ana: 'ana', bridges: 'ana', words: 'words', progress: 'progress' }[v] || 'home';
+  const tab = { home: 'home', today: 'home', triage: 'home', syn: 'syn', ana: 'ana', bridges: 'ana', words: 'words', progress: 'progress', reading: 'reading', rpass: 'reading', rdrill: 'reading' }[v] || 'home';
   document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('on', b.dataset.go === tab));
   $('#main').innerHTML = (views[v] || views.home)();
+  const psg = $('#psg'), hl = psg && psg.querySelector('.hl');
+  if (psg && hl) psg.scrollTop = Math.max(0, hl.offsetTop - psg.offsetTop - 40);
 }
+setInterval(() => { const t = $('.timer'); if (t) t.textContent = fmt(now() - +t.dataset.start); }, 1000);
 
 function altInfo() {
   const a = S.stats.alt; let i = 0; while (i < SUMMITS.length - 1 && a >= SUMMITS[i + 1][0]) i++;
@@ -204,6 +207,7 @@ views.home = () => {
   ${!standalone ? `<div class="card tip">Install first: in Safari tap <b>Share → Add to Home Screen</b>, then study only from the home-screen icon. Progress made in Safari won’t carry over.</div>` : ''}
   <button class="cta" data-act="start" data-type="today">${td ? 'Resume today’s climb' : 'Start today’s climb'}<small>${td ? `${td.i + 1} of ${td.items.length}` : '~15 min · words + analogies'}</small></button>
   ${statsCard()}
+  ${readingCard()}
   ${tri ? `<button class="card row" data-act="start" data-type="triage"><b>Sort your words</b><span>${tri} left · 20 at a time · don’t know / not sure / I know it</span></button>` : ''}
   ${help ? `<button class="card row warn" data-go="words" data-filter="help"><b>${help} word${help>1?'s':''} couldn’t be looked up</b><span>Check spelling, or ask Dad to send them to Claude</span></button>` : ''}
   <div class="grid2">
@@ -393,10 +397,122 @@ views.progress = () => {
 };
 
 
+
+// ---------- reading ----------
+// Its own section: original passages + quick drills, each question tagged with one of the four SSAT reading categories.
+// Each question has its own 0–3 dots (same buttons and rules as words); each category gets a skill level from recent accuracy.
+const RD = window.READING || { cats: [], passages: [], drills: [] };
+const RQ = {}; RD.passages.forEach(p => p.qs.forEach(q => RQ[q.id] = Object.assign({ pid: p.id }, q))); RD.drills.forEach(d => RQ[d.id] = Object.assign({ drill: true }, d));
+const RCAT = {}; RD.cats.forEach(c => RCAT[c.id] = c);
+const RP = {}; RD.passages.forEach(p => RP[p.id] = p);
+S.reading = S.reading || { q: {}, hist: [], times: {}, day: null };
+const rqs = id => S.reading.q[id] || (S.reading.q[id] = { lv: -1, right: 0, wrong: 0 });   // -1 = not tried yet
+const rqLv = id => (S.reading.q[id] && S.reading.q[id].lv != null) ? S.reading.q[id].lv : -1;
+function catHist(cat) { return S.reading.hist.filter(x => x.cat === cat).slice(-12); }
+// skill level from the last 12 answers in that category: <50% = 0, <70% = 1, <85% = 2, 85%+ (with 8+ answers) = 3; "–" until 4 answers
+function catLevel(cat) { const h = catHist(cat); if (h.length < 4) return -1; const acc = h.filter(x => x.ok).length / h.length; return acc < 0.5 ? 0 : acc < 0.7 ? 1 : (acc < 0.85 || h.length < 8) ? 2 : 3; }
+const catWeight = cat => { const l = catLevel(cat); return l < 0 ? 2 : [3, 2.2, 1.2, 0.5][l]; };
+const qWeight = id => { const l = rqLv(id); return l < 0 ? 3 : [5, 3, 1, 0.3][l]; };
+function rToday() { const k = todayKey(); if (!S.reading.day || S.reading.day.date !== k) S.reading.day = { date: k, passages: 0, drills: 0 }; return S.reading.day; }
+const fmt = ms => { const t = Math.round(ms / 1000); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+const PASSAGE_MS = 8 * 60000; // about 8 minutes per passage at 1.5× time
+function pickPassage() {
+  return RD.passages.map(p => { let w = p.qs.reduce((a, q) => a + qWeight(q.id) * catWeight(q.cat), 0); if ((S.reading.times[p.id] || []).length) w *= 0.6;
+    return { p, k: Math.pow(Math.random(), 1 / w) }; }).sort((a, b) => b.k - a.k)[0].p;
+}
+function newReadingSession(type, pid) {
+  const mk = id => ({ kind: 'rq', id, order: shuffle([0, 1, 2, 3, 4]), picked: null, rate: null, explain: false, t0: null, ms: null });
+  let items, p = null;
+  if (type === 'rpass') { p = pid ? RP[pid] : pickPassage(); items = p.qs.map(q => mk(q.id)); }
+  else items = RD.drills.map(d => ({ id: d.id, k: Math.pow(Math.random(), 1 / (qWeight(d.id) * catWeight(d.cat))) })).sort((a, b) => b.k - a.k).slice(0, 8).map(x => mk(x.id));
+  S.sessions[type] = { type, pid: p && p.id, items, i: 0, right: 0, total: 0, gained: 0, done: false, start: now(), end: null };
+  save(); return S.sessions[type];
+}
+function rateRq(it, v) {
+  const q = RQ[it.id], p = rqs(it.id);
+  if (it.prev) Object.assign(p, it.prev); else it.prev = Object.assign({}, p);
+  const ok = it.picked === q.a; if (ok) p.right++; else p.wrong++;
+  const before = Math.max(0, p.lv);
+  p.lv = v === 'know' ? (ok ? (before >= 2 ? 3 : 2) : 1) : v === 'unsure' ? 1 : 0;
+  p.rate = v; p.last = now(); it.rate = v;
+}
+function finishReading(s) {
+  if (s.counted) return; s.counted = true; s.end = now();
+  const d = rToday();
+  if (s.type === 'rpass') { d.passages++; (S.reading.times[s.pid] = S.reading.times[s.pid] || []).push(s.end - s.start); } else d.drills++;
+}
+function passageHTML(p, hl) {
+  return `<div class="passage ${p.poem ? 'poem' : ''}" id="psg"><div class="ptitle">${esc(p.title)} <span>· ${esc(p.genre)}</span></div>${p.lines.map((l, i) =>
+    `<div class="pl ${hl && i + 1 >= hl[0] && i + 1 <= hl[1] ? 'hl' : ''}"><span class="ln">${(i + 1) % 5 === 0 ? i + 1 : ''}</span><span class="tx">${esc(l)}</span></div>`).join('')}</div>`;
+}
+function readingItem(type, s, it) {
+  const q = RQ[it.id], c = RCAT[q.cat];
+  if (!it.t0) { it.t0 = now(); save(); }
+  const top = type === 'rpass' ? passageHTML(RP[s.pid], q.lines) : `<div class="passage drill"><div class="tx">${esc(q.text)}</div></div>`;
+  const ch = it.order.map((idx, k) => {
+    let cls = ''; if (it.picked != null) { if (idx === q.a) cls = 'right'; else if (idx === it.picked) cls = 'wrong'; }
+    return `<button class="ch ${cls}" ${it.picked != null ? 'disabled' : ''} data-act="rpick" data-type="${type}" data-idx="${idx}"><span>${'ABCDE'[k]}</span>${esc(q.ch[idx])}</button>`;
+  }).join('');
+  let fb = '';
+  if (it.picked != null) {
+    const ok = it.picked === q.a;
+    const head = `<div class="fb ${ok ? 'ok' : 'no'}">${ok ? '✓ Correct!' : 'Not quite'}${!ok && it.ms < 15000 ? ` — only ${Math.round(it.ms / 1000)} s. Go back to the passage before answering.` : ''}</div>`;
+    const info = `<div class="info"><p>${esc(q.why)}</p><p class="muted"><b>${esc(c.name)}:</b> ${esc(c.how)}</p></div>`;
+    fb = ok ? head + rateBlock(type, it, 'How sure were you?') + explainBtn(type, it) + (it.explain ? info : '') : head + info + rateBlock(type, it, 'How sure were you?');
+  }
+  return `${top}<div class="qcard"><div class="kicker">${esc(c.short)}${q.lines ? ` · line${q.lines[0] === q.lines[1] ? '' : 's'} ${q.lines[0]}${q.lines[0] === q.lines[1] ? '' : '–' + q.lines[1]}` : ''}</div><div class="stem">${esc(q.q)}</div></div><div class="choices">${ch}</div>${fb}`;
+}
+function readingSessionView(type) {
+  let s = cur(type);
+  if (!s) {
+    const last = S.sessions[type];
+    if (last && last.done && last.total) return readingDone(type, last);
+    s = newReadingSession(type);
+  }
+  const it = s.items[s.i];
+  const timer = type === 'rpass' ? `<span class="timer" data-start="${s.start}">${fmt(now() - s.start)}</span>` : `<span>${s.i + 1}/${s.items.length}</span>`;
+  const head = `<div class="shead"><button class="ghost" data-go="reading" aria-label="Close">✕</button><button class="ghost back" data-act="back" data-type="${type}" ${s.i === 0 ? 'disabled' : ''}>‹ Back</button><div class="prog"><i style="width:${Math.round(100 * s.i / s.items.length)}%"></i></div>${timer}</div>`;
+  return head + readingItem(type, s, it);
+}
+function readingDone(type, s) {
+  const ms = (s.end || now()) - s.start;
+  const pace = type !== 'rpass' ? '' : ms < PASSAGE_MS * 0.6
+    ? `<p class="trapmsg">You finished in <b>${fmt(ms)}</b>. On test day you have about <b>8 minutes</b> per passage — slow down and go back to the lines for every question.</p>`
+    : `<p class="muted">Time: <b>${fmt(ms)}</b> · target about 8:00 per passage</p>`;
+  return `<div class="done"><div class="kicker">${type === 'rpass' ? esc((RP[s.pid] || {}).title || 'Passage') : 'Reading drills'}</div><h1>${s.right}/${s.total}</h1>${pace}
+    <button class="cta" data-act="again" data-type="${type}">${type === 'rpass' ? 'Another passage' : 'More drills'}</button>
+    <button class="ghost wide" data-act="review" data-type="${type}">Review answers</button><button class="ghost wide" data-go="reading">Back to Reading</button></div>`;
+}
+views.rpass = () => readingSessionView('rpass');
+views.rdrill = () => readingSessionView('rdrill');
+function readingSkills(compact) {
+  return RD.cats.map(c => { const h = catHist(c.id), l = catLevel(c.id);
+    return `<div class="rskill"><span class="nm">${esc(compact ? c.short : c.name)}</span>${dots(l)}<span class="pc">${h.length ? `${h.filter(x => x.ok).length}/${h.length}` : '—'}</span></div>`; }).join('');
+}
+function readingCard() {
+  const d = rToday(), rp = cur('rpass');
+  return `<div class="card rcard"><div class="srow"><b>Reading</b><span>Today: passage ${d.passages ? '✓' : '○'} · drills ${d.drills ? '✓' : '○'}</span></div>
+    <div class="rgrid">${readingSkills(true)}</div>
+    <div class="rbtns"><button class="cta sm" data-act="start" data-type="rpass">${rp ? 'Resume passage' : 'Read a passage'}</button><button class="ghost" data-act="start" data-type="rdrill">Quick drills</button></div></div>`;
+}
+views.reading = () => {
+  const d = rToday(), rp = cur('rpass');
+  const plist = RD.passages.map(p => { const tried = p.qs.map(q => rqLv(q.id)).filter(l => l >= 0);
+    const lv = tried.length ? Math.floor(tried.reduce((a, b) => a + b, 0) / p.qs.length) : -1; const t = S.reading.times[p.id] || [];
+    return `<button class="wrow" data-act="rstart" data-pid="${p.id}"><b>${esc(p.title)}</b><em class="b">${esc(p.genre)}</em>${t.length ? `<em class="b">${fmt(t[t.length - 1])}</em>` : ''}<span class="dots">${dots(lv)}</span></button>`; }).join('');
+  return `<div class="topline"><h2>Reading</h2><span class="muted">Today: passage ${d.passages ? '✓' : '○'} · drills ${d.drills ? '✓' : '○'}</span></div>
+    <div class="card"><b>Your reading skills</b><p class="muted small">Dots come from your last 12 answers in each type. “–” until you’ve answered 4.</p>${readingSkills(false)}</div>
+    <button class="cta" data-act="start" data-type="rpass">${rp ? 'Resume passage' : 'Read a passage'}<small>5 questions · about 8 min · picked for your weakest skills</small></button>
+    <button class="card row" data-act="start" data-type="rdrill"><b>Quick drills</b><span>8 short questions on words in context, small words, metaphors, and inferences</span></button>
+    <div class="card note"><b>Pace (1.5×):</b> about 8 minutes per passage. On Test 1 you finished Reading in 25 of 60 minutes. Go back to the lines for every answer — don’t answer from memory.</div>
+    <details class="card"><summary><b>How to answer each type</b></summary>${RD.cats.map(c => `<p><b>${esc(c.name)}.</b> ${esc(c.how)}</p>`).join('')}</details>
+    <h3 class="sub2">Passages</h3><div class="list">${plist}</div>`;
+};
+
 // ---------- actions ----------
 function advance(type) {
   const s = S.sessions[type]; s.i++;
-  if (s.i >= s.items.length) s.done = true;
+  if (s.i >= s.items.length) { s.done = true; if (type === 'rpass' || type === 'rdrill') finishReading(s); }
   save(); render(); window.scrollTo(0, 0);
 }
 // The rating decides when the word comes back. Re-rating a reviewed question first restores the word's earlier state.
@@ -422,8 +538,15 @@ document.addEventListener('click', ev => {
   const act = el.dataset.act, type = el.dataset.type;
   const s = type ? S.sessions[type] : null; const it = s ? s.items[s.i] : null;
   switch (act) {
-    case 'start': if (!cur(type)) newSession(type); go(type); break;
-    case 'again': newSession(type); render(); break;
+    case 'start': if (!cur(type)) (type === 'rpass' || type === 'rdrill' ? newReadingSession(type) : newSession(type)); go(type); break;
+    case 'again': (type === 'rpass' || type === 'rdrill' ? newReadingSession(type) : newSession(type)); render(); window.scrollTo(0, 0); break;
+    case 'rstart': newReadingSession('rpass', el.dataset.pid); go('rpass'); break;
+    case 'rpick': {
+      const q = RQ[it.id]; it.picked = +el.dataset.idx; it.ms = now() - (it.t0 || now());
+      const ok = it.picked === q.a; rqs(it.id);
+      s.total++; if (ok) { s.right++; s.gained += gain(10); }
+      S.reading.hist.push({ id: it.id, cat: q.cat, ok, ms: it.ms, t: now() }); if (S.reading.hist.length > 600) S.reading.hist.shift();
+      tickDay(); save(); render(); break; }
     case 'next':
       if (it && it.kind === 'learn' && !it.seen) { it.seen = true; ws(it.w).intro = true; s.gained += gain(2); }
       advance(type); break;
@@ -432,7 +555,7 @@ document.addEventListener('click', ev => {
     case 'explain': it.explain = true; save(); render(); break;
     case 'rate': {
       const v = el.dataset.v;
-      if (it.kind === 'ana') { S.anaRate[it.id] = v; it.rate = v; } else rateWord(s, it, v);
+      if (it.kind === 'ana') { S.anaRate[it.id] = v; it.rate = v; } else if (it.kind === 'rq') rateRq(it, v); else rateWord(s, it, v);
       advance(type); break; }
     case 'redo': {
       const a = ANA[it.id]; const st = S.stats.bridge[a.b];
@@ -590,6 +713,7 @@ const HELP = [
   ['Analogies: bridge first', `<b>Step 1:</b> before you see the choices, pick how the two words are related — the “bridge.”<br><b>Step 2:</b> try that exact bridge on every choice.<br><br>Changed your mind? <b>Change my bridge / answer</b> lets you redo it. <b>‹ Back</b> at the top lets you look at earlier questions.<br><br>The Bridge guide (Analogies screen, top right) lists all 15 bridges with examples.`],
   ['Add a word — anytime', `See a word you don’t know — in your book, a practice test, anywhere? Tap the orange <b>＋ Word</b> button in the bottom bar. It works on every screen, even in the middle of a question, and you land right back where you were.<br><br>Online, the app looks up the <b>definition, synonyms, opposites, and look-alikes</b> and starts quizzing you. Offline, it saves the word and looks it up as soon as you’re back online.`],
   ['Words & Progress', `The <b>Climb</b> screen shows today’s target, your overall learning, and how many words sit at each level. <b>Words</b> lists everything, with dots showing how well you know each word (3 dots = mastered). Tap a word for its card.<br><br><b>Progress</b> shows your accuracy and which analogy bridges need work. Every right answer climbs you higher — from Basecamp toward Everest.`],
+  ['Reading', `The <b>Reading</b> tab has its own practice: short passages with SSAT-style questions, and <b>Quick drills</b> on words in context, small words like “only” and “of course,” metaphors, and inferences.<br><br>Each question type — details, language, intent, inferring — gets its own dots based on your recent answers. Aim for <b>one passage and one drill set a day</b>, and about 8 minutes per passage.`],
   ['Pace on test day', `With 1.5× time you get about <b>30 seconds per synonym</b> and <b>60 seconds per analogy</b>. Finishing early means you rushed — go back and check.<br><br>Tap <b>?</b> on the Climb screen any time to see these tips again.`]
 ];
 function openHelp(i = 0) {
