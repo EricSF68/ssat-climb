@@ -2,14 +2,14 @@
 (() => {
 'use strict';
 const KEY = 'climb.v1';
-const APP_VERSION = '1.9';
-const TEST_DAY = new Date(2026, 11, 12);
+const APP_VERSION = '1.10';
+const TEST_DAY = new Date(2026, 11, 15); // test moved from Sat Dec 12 to Tue Dec 15
 const DAY = 86400000;
 // Word levels (dots): 0 = don't know it, 1 = not sure, 2 = I know it, 3 = mastered (a 2-dot word confirmed correct again)
 const LV_DAYS = [0, 1, 3, 10];           // when a word at each level is due again
 const LV_WEIGHT = [10, 6, 1.5, 0.3];     // how likely a word at each level is to be picked; not-yet-sorted words = 4
 const LV_NAME = ['Don’t know it', 'Not sure', 'I know it', 'Mastered'];
-const GOAL_END = new Date(2026, 11, 11); // daily target finishes every word by the end of Fri Dec 11, the day before the test
+const GOAL_END = new Date(2026, 11, 14); // daily target finishes every word by the end of Mon Dec 14, the day before the test
 const SUMMITS = [[0,'Basecamp'],[1917,'Mt. Washington'],[4806,'Mont Blanc'],[5895,'Kilimanjaro'],[6190,'Denali'],[6961,'Aconcagua'],[8849,'Everest']];
 const POS = {n:'noun', v:'verb', adj:'adjective', adv:'adverb'};
 const $ = s => document.querySelector(s);
@@ -230,7 +230,8 @@ const points = c => c[1] + 2 * c[2] + 3 * c[3];
 function daily(c) {
   const k = todayKey();
   if (!S.daily || S.daily.date !== k || S.daily.end !== +GOAL_END) {
-    const total = 3 * allEntries().length, start = points(c);
+    // keep today's starting point if only the goal date changed, so progress already made today still counts
+    const total = 3 * allEntries().length, start = S.daily && S.daily.date === k ? S.daily.start : points(c);
     const days = Math.round((GOAL_END - new Date(new Date().toDateString())) / DAY) + 1;
     S.daily = { date: k, end: +GOAL_END, start, goal: days > 0 ? Math.max(1, Math.ceil((total - start) / days)) : 0, days }; save();
   }
@@ -245,8 +246,8 @@ function statsCard() {
   return `<div class="card statcard">
     ${d.goal ? `<div class="srow"><b>Today’s target</b><span>${done} / ${d.goal} dots · <b>${dp}%</b></span></div>
     <div class="bar"><i style="width:${dp}%"></i></div>
-    <small class="muted">Resets at midnight · pace to finish every word by Fri, Dec 11${d.days > 1 ? ` (${d.days} days incl. today)` : ' — last day'}</small>`
-    : `<div class="srow"><b>Today</b><span>${done} dots gained</span></div><small class="muted">The goal date (Dec 11) has passed — keep reviewing your weakest words.</small>`}
+    <small class="muted">Resets at midnight · pace to finish every word by Mon, Dec 14${d.days > 1 ? ` (${d.days} days incl. today)` : ' — last day'}</small>`
+    : `<div class="srow"><b>Today</b><span>${done} dots gained</span></div><small class="muted">The goal date (Dec 14) has passed — keep reviewing your weakest words.</small>`}
     <div class="srow"><b>Overall learning</b><span><b>${overall}%</b> · ${pts} of ${3 * n} dots</span></div>
     <div class="stack">${rows.map(([lv, , cls]) => `<i class="${cls}" style="width:${100 * c[lv] / n}%"></i>`).join('')}</div>
     <div class="lvtable">${rows.map(([lv, name, cls]) => `<button data-go="words" data-filter="lv${lv}"><span class="key ${cls}"></span>${dots(lv)}<span class="nm">${name}</span><b>${c[lv]}</b><span class="pc">${pc(c[lv])}%</span></button>`).join('')}</div>
