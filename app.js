@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const KEY = 'climb.v1';
-const APP_VERSION = '1.6';
+const APP_VERSION = '1.7';
 const TEST_DAY = new Date(2026, 11, 12);
 const DAY = 86400000;
 // Word levels (dots): 0 = don't know it, 1 = not sure, 2 = I know it, 3 = mastered (a 2-dot word confirmed correct again)
@@ -462,7 +462,9 @@ function readingItem(type, s, it) {
   }
   return `${top}<div class="qcard"><div class="kicker">${esc(c.short)}${q.lines ? ` · line${q.lines[0] === q.lines[1] ? '' : 's'} ${q.lines[0]}${q.lines[0] === q.lines[1] ? '' : '–' + q.lines[1]}` : ''}</div><div class="stem">${esc(q.q)}</div></div><div class="choices">${ch}</div>${fb}`;
 }
+const NO_READING = `<div class="card"><b>Reading isn't downloaded yet.</b><p class="small">Close the app and open it again while online. Your progress is safe.</p><button class="cta" data-go="home">Back to Climb</button></div>`;
 function readingSessionView(type) {
+  if (!RD.passages.length) return NO_READING;
   let s = cur(type);
   if (!s) {
     const last = S.sessions[type];
@@ -496,6 +498,7 @@ function readingCard() {
     <div class="rbtns"><button class="cta sm" data-act="start" data-type="rpass">${rp ? 'Resume passage' : 'Read a passage'}</button><button class="ghost" data-act="start" data-type="rdrill">Quick drills</button></div></div>`;
 }
 views.reading = () => {
+  if (!RD.passages.length) return NO_READING;
   const d = rToday(), rp = cur('rpass');
   const plist = RD.passages.map(p => { const tried = p.qs.map(q => rqLv(q.id)).filter(l => l >= 0);
     const lv = tried.length ? Math.floor(tried.reduce((a, b) => a + b, 0) / p.qs.length) : -1; const t = S.reading.times[p.id] || [];
@@ -538,9 +541,11 @@ document.addEventListener('click', ev => {
   const act = el.dataset.act, type = el.dataset.type;
   const s = type ? S.sessions[type] : null; const it = s ? s.items[s.i] : null;
   switch (act) {
-    case 'start': if (!cur(type)) (type === 'rpass' || type === 'rdrill' ? newReadingSession(type) : newSession(type)); go(type); break;
-    case 'again': (type === 'rpass' || type === 'rdrill' ? newReadingSession(type) : newSession(type)); render(); window.scrollTo(0, 0); break;
-    case 'rstart': newReadingSession('rpass', el.dataset.pid); go('rpass'); break;
+    case 'start': if ((type === 'rpass' || type === 'rdrill') && !RD.passages.length) { go(type); break; }
+      if (!cur(type)) (type === 'rpass' || type === 'rdrill' ? newReadingSession(type) : newSession(type)); go(type); break;
+    case 'again': if ((type === 'rpass' || type === 'rdrill') && !RD.passages.length) { render(); break; }
+      (type === 'rpass' || type === 'rdrill' ? newReadingSession(type) : newSession(type)); render(); window.scrollTo(0, 0); break;
+    case 'rstart': if (!RP[el.dataset.pid]) break; newReadingSession('rpass', el.dataset.pid); go('rpass'); break;
     case 'rpick': {
       const q = RQ[it.id]; it.picked = +el.dataset.idx; it.ms = now() - (it.t0 || now());
       const ok = it.picked === q.a; rqs(it.id);
