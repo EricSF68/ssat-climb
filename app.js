@@ -2,18 +2,20 @@
 (() => {
 'use strict';
 const KEY = 'climb.v1';
-const APP_VERSION = '1.12';
+const APP_VERSION = '1.13';
 const TEST_DAY = new Date(2026, 11, 15); // test moved from Sat Dec 12 to Tue Dec 15
 const DAY = 86400000;
 // Word levels (dots): 0 = don't know it, 1 = not sure, 2 = I know it, 3 = mastered (a 2-dot word confirmed correct again)
 const LV_DAYS = [0, 1, 3, 10];           // when a word at each level is due again
 const LV_WEIGHT = [10, 6, 1.5, 0.3];     // how likely a word at each level is to be picked; not-yet-sorted words = 4
 const LV_NAME = ['Don’t know it', 'Not sure', 'I know it', 'Mastered'];
-// Last study day (Dec 14) and after: word practice uses only words rated Don't know it or Not sure.
-// A word rated I know it (or Mastered) is not shown again. Today's climb is words only.
+// Last study day (Dec 14) and after: Today's climb is words only. Mastered and unsorted words are left out.
+// Don't know it / Not sure words come first; about 1 question in 10 is an I know it word, until no
+// Don't know it / Not sure words are left — then the sets are all I know it words.
 const FINAL_FOCUS = Date.now() >= +new Date(2026, 11, 14);
 const WORD_KINDS = new Set(['learn', 'syn', 'def', 'wdef']);
 const focusWord = w => { const st = status(w); return st === 0 || st === 1; };
+const finalWord = w => { const st = status(w); return st >= 0 && st <= 2; };
 const GOAL_END = new Date(2026, 11, 14); // daily target finishes every word by the end of Mon Dec 14, the day before the test
 const SUMMITS = [[0,'Basecamp'],[1917,'Mt. Washington'],[4806,'Mont Blanc'],[5895,'Kilimanjaro'],[6190,'Denali'],[6961,'Aconcagua'],[8849,'Everest']];
 const POS = {n:'noun', v:'verb', adj:'adjective', adv:'adverb'};
@@ -115,9 +117,23 @@ function genWordMix(w, i) { const e = entry(w), f = ['syn', 'wdef', 'syn', 'def'
 function genWordQ(w) { const e = entry(w); return (e.s && e.s.length && Math.random() < 0.8) ? genSyn(w) : genDef(w); }
 
 // Weighted random pick: words you know least are far more likely to come up (Don't know 10 : Not sure 6 : not sorted 4 : Know it 1.5 : Mastered 0.3)
+// Final focus: up to n questions. Not-sure words fill the set first (one each); I know it words are about 10% of
+// the set (at least 1) while any not-sure words remain. Fewer words than n simply makes a shorter set.
+function finalQueue(n) {
+  const order = arr => arr.map(e => ({ w: e.w, k: Math.pow(Math.random(), 1 / (status(e.w) === 0 ? 10 : status(e.w) === 1 ? 6 : 1)) })).sort((a, b) => b.k - a.k).map(x => x.w);
+  const pool = allEntries().filter(quizzable);
+  const focus = order(pool.filter(e => focusWord(e.w))), known = order(pool.filter(e => status(e.w) === 2));
+  if (!focus.length) return known.slice(0, n);
+  const nF = Math.min(focus.length, n - Math.max(1, Math.round(n * 0.1)));
+  const nK = Math.min(known.length, Math.max(1, Math.round(nF / 9)));
+  const out = focus.slice(0, nF);
+  known.slice(0, nK).forEach(w => out.splice(1 + Math.floor(Math.random() * out.length), 0, w)); // never first
+  return out;
+}
 function wordQueue(n) {
+  if (FINAL_FOCUS) return finalQueue(n);
   const t = now();
-  return allEntries().filter(quizzable).filter(e => !FINAL_FOCUS || focusWord(e.w)).map(e => {
+  return allEntries().filter(quizzable).map(e => {
     const st = status(e.w); const p = S.words[e.w] || {};
     let wt = st < 0 ? 4 : LV_WEIGHT[st];
     if (st >= 2 && p.due > t) wt *= 0.4;            // known words that aren't due yet: even less likely
@@ -216,7 +232,7 @@ views.home = () => {
     <div class="sub">${S.stats.streak ? `🔥 ${S.stats.streak}-day streak · ` : ''}${S.stats.days[todayKey()] || 0} answered today</div>
   </header>
   ${!standalone ? `<div class="card tip">Install first: in Safari tap <b>Share → Add to Home Screen</b>, then study only from the home-screen icon. Progress made in Safari won’t carry over.</div>` : ''}
-  <button class="cta" data-act="start" data-type="today">${td ? 'Resume today’s climb' : 'Start today’s climb'}<small>${td ? `${td.i + 1} of ${td.items.length}` : FINAL_FOCUS ? `Last day · only Don’t know + Not sure words (${allEntries().filter(e => quizzable(e) && focusWord(e.w)).length} left)` : '~30 min · words, reading, math'}</small></button>
+  <button class="cta" data-act="start" data-type="today">${td ? 'Resume today’s climb' : 'Start today’s climb'}<small>${td ? `${td.i + 1} of ${td.items.length}` : FINAL_FOCUS ? finalLabel() : '~30 min · words, reading, math'}</small></button>
   ${statsCard()}
   ${readingCard()}
   ${mathCard()}
@@ -274,7 +290,7 @@ function sessionView(type, title) {
       : doneView(type, title, last);
     s = newSession(type);
     if (s.done) return FINAL_FOCUS && (type === 'today' || type === 'syn')
-      ? `<div class="done"><div class="kicker">All clear</div><h1>No words left</h1><p>Every word is rated I know it or Mastered. Nothing left to drill — rest up for tomorrow.</p><button class="cta" data-go="home">Back to basecamp</button></div>`
+      ? `<div class="done"><div class="kicker">All clear</div><h1>No words left</h1><p>Every word is Mastered. Nothing left to drill — rest up for tomorrow.</p><button class="cta" data-go="home">Back to basecamp</button></div>`
       : `<div class="card">Nothing to do here right now.</div>`;
   }
   const it = s.items[s.i];
@@ -675,10 +691,14 @@ function todayPartDone(s) {
     td.items = td.items.map((x, k) => (x.kind === 'ana' && k >= td.i && x.picked == null && !x.bridge && fresh[n]) ? genWordMix(fresh[n++], n) : x);
     td.noAna = true; save(); } }
 
+function finalLabel() {
+  const ws = allEntries().filter(quizzable), f = ws.filter(e => focusWord(e.w)).length, k = ws.filter(e => status(e.w) === 2).length;
+  return f ? `Last day · ${f} not sure first${k ? ', plus a few I know it' : ''}` : k ? `Last day · ${k} I know it words to confirm` : 'All words mastered';
+}
 // Last day: drop unanswered questions about words now rated I know it / Mastered (and, in Today's climb, reading and math)
 function pruneFinal(s) {
   if (!FINAL_FOCUS || !s || s.done) return;
-  s.items = s.items.filter((x, k) => k < s.i || x.picked != null || (WORD_KINDS.has(x.kind) && focusWord(x.w)));
+  s.items = s.items.filter((x, k) => k < s.i || x.picked != null || (WORD_KINDS.has(x.kind) && finalWord(x.w)));
   if (s.i >= s.items.length) s.done = true;
 }
 if (FINAL_FOCUS) { ['today', 'syn'].forEach(t => pruneFinal(S.sessions[t])); save(); }
@@ -895,7 +915,7 @@ $('#sheet').addEventListener('click', ev => { if (ev.target.id === 'sheet' && !$
 // ---------- help / onboarding ----------
 const HELP = [
   ['Welcome to SSAT Climb', `Your verbal trainer for the SSAT: <b>synonyms, analogies, and words you don’t know yet</b>. About 15–30 minutes a day, alongside your prep book.<br><br>It works <b>with no internet</b> once it’s installed, and it always remembers exactly where you stopped.`],
-  ['Today’s climb', `The big orange button on the Climb screen. It's your whole day in one go, about 30 minutes, in three parts:<br><b>1. Words</b> — new word cards, then synonyms, word → meaning, and meaning → word. (Analogies are in their own tab — do them when you’re ready.)<br><b>2. Reading</b> — one passage (or quick drills if you already read one today).<br><b>3. Math</b> — a few questions from the types you haven’t mastered.<br><br><b>Last day (Dec 14):</b> the climb and Synonyms show only words rated Don’t know it or Not sure. Tap I know it and that word won’t come back. No reading or math in the climb.<br><br>Missed words come back sooner. Mastered math types drop out, so the day gets shorter as you improve.`],
+  ['Today’s climb', `The big orange button on the Climb screen. It's your whole day in one go, about 30 minutes, in three parts:<br><b>1. Words</b> — new word cards, then synonyms, word → meaning, and meaning → word. (Analogies are in their own tab — do them when you’re ready.)<br><b>2. Reading</b> — one passage (or quick drills if you already read one today).<br><b>3. Math</b> — a few questions from the types you haven’t mastered.<br><br><b>Last day (Dec 14):</b> the climb and Synonyms show your Don’t know it and Not sure words first, with about 1 in 10 questions from I know it words. When those are done, you get only I know it words. Mastered words don’t show. No reading or math in the climb.<br><br>Missed words come back sooner. Mastered math types drop out, so the day gets shorter as you improve.`],
   ['Sort your words', `Go through the words 20 at a time — words from your practice test first, then common SSAT words. Tap <b>Don’t know it</b> (0 dots — you get a learning card first), <b>Not sure</b> (1 dot), or <b>I know it</b> (2 dots). The 3rd dot, <b>Mastered</b>, only comes when you answer a 2-dot word right again and tap I know it. Be honest — the words you know least come up most.`],
   ['Synonyms', `Pick the word that means the same thing. <b>Read all five choices</b> before tapping.<br><br>Watch for traps: an <b>opposite</b> of the word, or a word that <b>looks or sounds alike</b> (dubious vs. devious). The app tells you when you fell for one.<br><br>After each answer, tell the app how well you know the word: <b>Don’t know it</b> or <b>Guessed</b> (0 dots), <b>Not sure</b> (1 dot), <b>I know it</b> (2 dots — or Mastered if it already had 2). Miss a word you said you know and it drops to 1 dot. When you miss, you see what the right answer and your pick mean. Tap <b>Explain</b> on a right answer to see why.`],
   ['Analogies: bridge first', `<b>Step 1:</b> before you see the choices, pick how the two words are related — the “bridge.”<br><b>Step 2:</b> try that exact bridge on every choice.<br><br>Changed your mind? <b>Change my bridge / answer</b> lets you redo it. <b>‹ Back</b> at the top lets you look at earlier questions.<br><br>The Bridge guide (Analogies screen, top right) lists all 15 bridges with examples.`],
