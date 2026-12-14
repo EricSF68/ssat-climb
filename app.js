@@ -2,13 +2,18 @@
 (() => {
 'use strict';
 const KEY = 'climb.v1';
-const APP_VERSION = '1.11';
+const APP_VERSION = '1.12';
 const TEST_DAY = new Date(2026, 11, 15); // test moved from Sat Dec 12 to Tue Dec 15
 const DAY = 86400000;
 // Word levels (dots): 0 = don't know it, 1 = not sure, 2 = I know it, 3 = mastered (a 2-dot word confirmed correct again)
 const LV_DAYS = [0, 1, 3, 10];           // when a word at each level is due again
 const LV_WEIGHT = [10, 6, 1.5, 0.3];     // how likely a word at each level is to be picked; not-yet-sorted words = 4
 const LV_NAME = ['Don’t know it', 'Not sure', 'I know it', 'Mastered'];
+// Last study day (Dec 14) and after: word practice uses only words rated Don't know it or Not sure.
+// A word rated I know it (or Mastered) is not shown again. Today's climb is words only.
+const FINAL_FOCUS = Date.now() >= +new Date(2026, 11, 14);
+const WORD_KINDS = new Set(['learn', 'syn', 'def', 'wdef']);
+const focusWord = w => { const st = status(w); return st === 0 || st === 1; };
 const GOAL_END = new Date(2026, 11, 14); // daily target finishes every word by the end of Mon Dec 14, the day before the test
 const SUMMITS = [[0,'Basecamp'],[1917,'Mt. Washington'],[4806,'Mont Blanc'],[5895,'Kilimanjaro'],[6190,'Denali'],[6961,'Aconcagua'],[8849,'Everest']];
 const POS = {n:'noun', v:'verb', adj:'adjective', adv:'adverb'};
@@ -112,7 +117,7 @@ function genWordQ(w) { const e = entry(w); return (e.s && e.s.length && Math.ran
 // Weighted random pick: words you know least are far more likely to come up (Don't know 10 : Not sure 6 : not sorted 4 : Know it 1.5 : Mastered 0.3)
 function wordQueue(n) {
   const t = now();
-  return allEntries().filter(quizzable).map(e => {
+  return allEntries().filter(quizzable).filter(e => !FINAL_FOCUS || focusWord(e.w)).map(e => {
     const st = status(e.w); const p = S.words[e.w] || {};
     let wt = st < 0 ? 4 : LV_WEIGHT[st];
     if (st >= 2 && p.due > t) wt *= 0.4;            // known words that aren't due yet: even less likely
@@ -160,10 +165,10 @@ function newSession(type) {
     const learn = allEntries().filter(e => quizzable(e) && !ws(e.w).intro && status(e.w) === 0).slice(0, 3);
     items = [...learn.map(e => ({ kind: 'learn', w: e.w }))];
     // words only — analogies are practiced separately in the Analogies tab
-    items = items.concat(wordQueue(12).map(genWordMix), todayExtras());
+    items = FINAL_FOCUS ? items.concat(wordQueue(15).map(genWordMix)) : items.concat(wordQueue(12).map(genWordMix), todayExtras());
   }
   if (type === 'triage') items = toSort().slice(0, 20).map(e => ({ kind: 'triage', w: e.w }));
-  S.sessions[type] = { type, items, i: 0, gained: 0, right: 0, total: 0, done: !items.length, full: type === 'today' };
+  S.sessions[type] = { type, items, i: 0, gained: 0, right: 0, total: 0, done: !items.length, full: type === 'today' && !FINAL_FOCUS, final: FINAL_FOCUS };
   save();
   return S.sessions[type];
 }
@@ -211,7 +216,7 @@ views.home = () => {
     <div class="sub">${S.stats.streak ? `🔥 ${S.stats.streak}-day streak · ` : ''}${S.stats.days[todayKey()] || 0} answered today</div>
   </header>
   ${!standalone ? `<div class="card tip">Install first: in Safari tap <b>Share → Add to Home Screen</b>, then study only from the home-screen icon. Progress made in Safari won’t carry over.</div>` : ''}
-  <button class="cta" data-act="start" data-type="today">${td ? 'Resume today’s climb' : 'Start today’s climb'}<small>${td ? `${td.i + 1} of ${td.items.length}` : '~30 min · words, reading, math'}</small></button>
+  <button class="cta" data-act="start" data-type="today">${td ? 'Resume today’s climb' : 'Start today’s climb'}<small>${td ? `${td.i + 1} of ${td.items.length}` : FINAL_FOCUS ? `Last day · only Don’t know + Not sure words (${allEntries().filter(e => quizzable(e) && focusWord(e.w)).length} left)` : '~30 min · words, reading, math'}</small></button>
   ${statsCard()}
   ${readingCard()}
   ${mathCard()}
@@ -268,7 +273,9 @@ function sessionView(type, title) {
       ? `<div class="done"><div class="kicker">${toSort().length ? 'Round sorted' : 'All sorted'}</div><h1>${last.total} words</h1><p>The ones you didn’t know now show up first in practice.${toSort().length ? ` ${toSort().length} words left to sort.` : ''}</p>${toSort().length ? `<button class="cta" data-act="again" data-type="triage">Sort 20 more</button>` : ''}<button class="${toSort().length ? 'ghost wide' : 'cta'}" data-act="start" data-type="today">Start today’s climb</button><button class="ghost wide" data-go="home">Back to basecamp</button></div>`
       : doneView(type, title, last);
     s = newSession(type);
-    if (s.done) return `<div class="card">Nothing to do here right now.</div>`;
+    if (s.done) return FINAL_FOCUS && (type === 'today' || type === 'syn')
+      ? `<div class="done"><div class="kicker">All clear</div><h1>No words left</h1><p>Every word is rated I know it or Mastered. Nothing left to drill — rest up for tomorrow.</p><button class="cta" data-go="home">Back to basecamp</button></div>`
+      : `<div class="card">Nothing to do here right now.</div>`;
   }
   const it = s.items[s.i];
   const part = it.kind === 'rq' ? 1 : it.kind === 'mq' ? 2 : 0, has = k => s.items.some(x => x.kind === k);
@@ -661,17 +668,26 @@ function todayPartDone(s) {
   if (prev.kind === 'mq' && !s.mathCounted) { s.mathCounted = true; mToday().sets++; }
 }
 // a climb already started before this update gets its reading and math added at the end
-{ const td = S.sessions.today; if (td && !td.done && !td.full) { td.items = td.items.concat(todayExtras()); td.full = true; save(); } }
+{ const td = S.sessions.today; if (td && !td.done && !td.full && !td.final && !FINAL_FOCUS) { td.items = td.items.concat(todayExtras()); td.full = true; save(); } }
 { const td = S.sessions.today;
-  if (td && !td.done && !td.noAna) {
+  if (td && !td.done && !td.noAna && !FINAL_FOCUS) {
     const fresh = wordQueue(12).filter(w => !td.items.some(x => x.w === w)); let n = 0;
     td.items = td.items.map((x, k) => (x.kind === 'ana' && k >= td.i && x.picked == null && !x.bridge && fresh[n]) ? genWordMix(fresh[n++], n) : x);
     td.noAna = true; save(); } }
+
+// Last day: drop unanswered questions about words now rated I know it / Mastered (and, in Today's climb, reading and math)
+function pruneFinal(s) {
+  if (!FINAL_FOCUS || !s || s.done) return;
+  s.items = s.items.filter((x, k) => k < s.i || x.picked != null || (WORD_KINDS.has(x.kind) && focusWord(x.w)));
+  if (s.i >= s.items.length) s.done = true;
+}
+if (FINAL_FOCUS) { ['today', 'syn'].forEach(t => pruneFinal(S.sessions[t])); save(); }
 
 // ---------- actions ----------
 function advance(type) {
   const s = S.sessions[type]; s.i++;
   if (type === 'today') todayPartDone(s);
+  if (type === 'today' || type === 'syn') pruneFinal(s);
   // types mastered during this set don't come up again (except in an optional review or a chosen type)
   if ((type === 'mset' && !s.review) || type === 'today') s.items = s.items.filter((x, k) => k < s.i || x.picked != null || x.kind !== 'mq' || mLv(x.type) < 3);
   if (s.i >= s.items.length) { s.done = true; if (type === 'rpass' || type === 'rdrill') finishReading(s); if (isMath(type)) finishMath(s); }
@@ -879,7 +895,7 @@ $('#sheet').addEventListener('click', ev => { if (ev.target.id === 'sheet' && !$
 // ---------- help / onboarding ----------
 const HELP = [
   ['Welcome to SSAT Climb', `Your verbal trainer for the SSAT: <b>synonyms, analogies, and words you don’t know yet</b>. About 15–30 minutes a day, alongside your prep book.<br><br>It works <b>with no internet</b> once it’s installed, and it always remembers exactly where you stopped.`],
-  ['Today’s climb', `The big orange button on the Climb screen. It's your whole day in one go, about 30 minutes, in three parts:<br><b>1. Words</b> — new word cards, then synonyms, word → meaning, and meaning → word. (Analogies are in their own tab — do them when you’re ready.)<br><b>2. Reading</b> — one passage (or quick drills if you already read one today).<br><b>3. Math</b> — a few questions from the types you haven’t mastered.<br><br>Missed words come back sooner. Mastered math types drop out, so the day gets shorter as you improve.`],
+  ['Today’s climb', `The big orange button on the Climb screen. It's your whole day in one go, about 30 minutes, in three parts:<br><b>1. Words</b> — new word cards, then synonyms, word → meaning, and meaning → word. (Analogies are in their own tab — do them when you’re ready.)<br><b>2. Reading</b> — one passage (or quick drills if you already read one today).<br><b>3. Math</b> — a few questions from the types you haven’t mastered.<br><br><b>Last day (Dec 14):</b> the climb and Synonyms show only words rated Don’t know it or Not sure. Tap I know it and that word won’t come back. No reading or math in the climb.<br><br>Missed words come back sooner. Mastered math types drop out, so the day gets shorter as you improve.`],
   ['Sort your words', `Go through the words 20 at a time — words from your practice test first, then common SSAT words. Tap <b>Don’t know it</b> (0 dots — you get a learning card first), <b>Not sure</b> (1 dot), or <b>I know it</b> (2 dots). The 3rd dot, <b>Mastered</b>, only comes when you answer a 2-dot word right again and tap I know it. Be honest — the words you know least come up most.`],
   ['Synonyms', `Pick the word that means the same thing. <b>Read all five choices</b> before tapping.<br><br>Watch for traps: an <b>opposite</b> of the word, or a word that <b>looks or sounds alike</b> (dubious vs. devious). The app tells you when you fell for one.<br><br>After each answer, tell the app how well you know the word: <b>Don’t know it</b> or <b>Guessed</b> (0 dots), <b>Not sure</b> (1 dot), <b>I know it</b> (2 dots — or Mastered if it already had 2). Miss a word you said you know and it drops to 1 dot. When you miss, you see what the right answer and your pick mean. Tap <b>Explain</b> on a right answer to see why.`],
   ['Analogies: bridge first', `<b>Step 1:</b> before you see the choices, pick how the two words are related — the “bridge.”<br><b>Step 2:</b> try that exact bridge on every choice.<br><br>Changed your mind? <b>Change my bridge / answer</b> lets you redo it. <b>‹ Back</b> at the top lets you look at earlier questions.<br><br>The Bridge guide (Analogies screen, top right) lists all 15 bridges with examples.`],
