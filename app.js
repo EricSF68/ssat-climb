@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const KEY = 'climb.v1';
-const APP_VERSION = '1.13';
+const APP_VERSION = '1.14';
 const TEST_DAY = new Date(2026, 11, 15); // test moved from Sat Dec 12 to Tue Dec 15
 const DAY = 86400000;
 // Word levels (dots): 0 = don't know it, 1 = not sure, 2 = I know it, 3 = mastered (a 2-dot word confirmed correct again)
@@ -226,7 +226,7 @@ views.home = () => {
   return `
   <header class="hero">
     <div class="topline"><div class="kicker">SSAT Climb</div><button class="qbtn" data-act="help" data-i="0" aria-label="How to use the app">?</button></div>
-    <h1>${daysLeft()} days to test day</h1>
+    <h1>${daysLeft() === 1 ? 'Test day is tomorrow' : daysLeft() === 0 ? 'Test day is today' : `${daysLeft()} days to test day`}</h1>
     <div class="alt"><span class="m">${al.a.toLocaleString()} m</span><span class="at">${esc(al.at)}${al.next ? ` → ${esc(al.next[1])}` : ''}</span></div>
     <div class="bar"><i style="width:${al.pct}%"></i></div>
     <div class="sub">${S.stats.streak ? `🔥 ${S.stats.streak}-day streak · ` : ''}${S.stats.days[todayKey()] || 0} answered today</div>
@@ -401,11 +401,12 @@ views.words = () => {
     if (f === 'mine') return isMine(e.w);
     if (f === 't1') return e.src === 't1';
     if (f === 't2') return e.src === 't2' || FOCUS.has(e.w);
+    if (f === 'vs') return e.src === 'vs' || FOCUS.has(e.w);
     if (/^lv-?\d$/.test(f)) return status(e.w) === +f.slice(2);
     if (f === 'help') return e.lookup === 'failed' || e.lookup === 'pending';
     return true;
   }).sort((a, b) => isMine(b.w) - isMine(a.w) || a.w.localeCompare(b.w));
-  const tabs = [['all','All'],['lv0','Don’t know'],['lv1','Not sure'],['lv2','Know it'],['lv3','Mastered'],['lv-1','Not sorted'],['t2','Test 2'],['mine','Added'],['t1','Test 1']];
+  const tabs = [['all','All'],['lv0','Don’t know'],['lv1','Not sure'],['lv2','Know it'],['lv3','Mastered'],['lv-1','Not sorted'],['vs','Dec tests'],['t2','Test 2'],['mine','Added'],['t1','Test 1']];
   return `<div class="topline"><h2>Words</h2><button class="link" data-act="addopen">+ Add</button></div>
     <div class="seg">${tabs.map(([k, l]) => `<button class="${f === k ? 'on' : ''}" data-act="filter" data-v="${k}">${l}</button>`).join('')}</div>
     <div class="list">${rows.map(e => {
@@ -692,8 +693,8 @@ function todayPartDone(s) {
     td.noAna = true; save(); } }
 
 function finalLabel() {
-  const ws = allEntries().filter(quizzable), f = ws.filter(e => focusWord(e.w)).length, k = ws.filter(e => status(e.w) === 2).length;
-  return f ? `Last day · ${f} not sure first${k ? ', plus a few I know it' : ''}` : k ? `Last day · ${k} I know it words to confirm` : 'All words mastered';
+  const ws = allEntries().filter(quizzable), d = ws.filter(e => status(e.w) === 0).length, u = ws.filter(e => status(e.w) === 1).length, f = d + u, k = ws.filter(e => status(e.w) === 2).length;
+  return f ? `Last day · ${[d ? `${d} don’t know` : '', u ? `${u} not sure` : ''].filter(Boolean).join(' + ')} first${k ? ', plus a few I know it' : ''}` : k ? `Last day · ${k} I know it words to confirm` : 'All words mastered';
 }
 // Last day: drop unanswered questions about words now rated I know it / Mastered (and, in Today's climb, reading and math)
 function pruneFinal(s) {
